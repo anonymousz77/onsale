@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { checkout } from '../src/checkout/checkout.js';
+import { checkout, markFailed } from '../src/checkout/checkout.js';
 import { reconcilePending } from '../src/checkout/reconciler.js';
-import type { ChargeRequest, ChargeResult, PaymentProvider } from '../src/payments/provider.js';
+import { IdempotencyStore } from '../src/checkout/idempotency.js';
+import { startMaintenance } from '../src/maintenance.js';
+import type Stripe from 'stripe';
+import {
+  StripePaymentProvider,
+  type ChargeRequest,
+  type ChargeResult,
+  type PaymentProvider,
+} from '../src/payments/provider.js';
 import { admitDirectly, firstSeats, reset, setup, type TestContext } from './helpers.js';
 
 /** A provider we can make crash mid-charge, to exercise the reconciler. */
@@ -26,6 +34,9 @@ class ControllablePayments implements PaymentProvider {
   }
   async lookup(orderId: string) {
     return this.charged.get(orderId) ?? null;
+  }
+  async cancel(orderId: string): Promise<'canceled' | 'not_found'> {
+    return this.charged.has(orderId) ? 'canceled' : 'not_found';
   }
 }
 
@@ -56,6 +67,71 @@ async function buy(session: string, seatIds: string[], opts: { key?: string; pm?
 }
 
 describe('checkout', () => {
+  it('markFailed on a paid order changes nothing: seats and the sold set stay intact', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await admitDirectly(ctx, 'alice');
+    const res = await buy('alice', seats);
+    expect(res.statusCode).toBe(201);
+    const orderId = (res.body as { orderId: string }).orderId;
+
+    // A late reconciler or a stale retry tries to fail an order that already won.
+    const changed = await markFailed(ctx.services, { orderId, eventId: ctx.eventId, reason: 'late', seatIds: seats });
+
+    expect(changed).toBe(false);
+    const { rows } = await ctx.db.query(
+      'SELECT status, (SELECT count(*)::int FROM order_seats WHERE order_id = $1) AS seats FROM orders WHERE id = $1',
+      [orderId],
+    );
+    expect(rows[0]).toEqual({ status: 'paid', seats: 2 });
+    expect([...(await ctx.services.holds.states(ctx.eventId, seats)).values()]).toEqual(['sold', 'sold']);
+  });
+
+  it('if recording the order on the idempotency key fails, no order is left behind and the key can be retried', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await admitDirectly(ctx, 'alice');
+    await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
+    class FlakyAttach extends IdempotencyStore {
+      override async attachOrder(): Promise<void> {
+        throw new Error('connection reset while attaching the order');
+      }
+    }
+    const input = {
+      eventId: ctx.eventId,
+      session: 'alice',
+      idempotencyKey: randomUUID(),
+      seatIds: seats,
+      paymentMethod: 'pm_card_visa',
+    };
+
+    await expect(checkout({ ...ctx.services, idempotency: new FlakyAttach(ctx.db) }, input)).rejects.toThrow('attaching');
+
+    const { rows } = await ctx.db.query('SELECT count(*)::int AS n FROM orders');
+    expect(rows[0].n).toBe(0);
+    const retry = await checkout(ctx.services, input);
+    expect(retry.statusCode).toBe(201);
+  });
+
+  it('a charged order is still recorded as paid when the pool is briefly too busy to settle it', async () => {
+    const seats = await firstSeats(ctx, 1);
+    await admitDirectly(ctx, 'alice');
+    await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
+    let failures = 0;
+    const busyDb = Object.create(ctx.db) as typeof ctx.db;
+    busyDb.query = ((text: unknown, ...rest: unknown[]) => {
+      if (typeof text === 'string' && text.includes("SET status = 'paid'") && failures++ === 0) {
+        return Promise.reject(new Error('timeout exceeded when trying to connect'));
+      }
+      return (ctx.db.query as (...a: unknown[]) => unknown)(text, ...rest);
+    }) as typeof ctx.db.query;
+    const res = await checkout(
+      { ...ctx.services, db: busyDb },
+      { eventId: ctx.eventId, session: 'alice', idempotencyKey: randomUUID(), seatIds: seats, paymentMethod: 'pm_card_visa' },
+    );
+    expect(res.statusCode).toBe(201);
+    const { rows } = await ctx.db.query('SELECT status FROM orders');
+    expect(rows).toEqual([{ status: 'paid' }]);
+  });
+
   it('sells held seats and marks them sold', async () => {
     const seats = await firstSeats(ctx, 2);
     await admitDirectly(ctx, 'alice');
@@ -175,5 +251,96 @@ describe('checkout', () => {
       expect(replay.statusCode).toBe(201);
       expect(payments.charged.size).toBe(1);
     });
+
+    it('settles a stale pending order on a quiet site, with no buyer traffic at all', async () => {
+      const seats = await firstSeats(ctx, 1);
+      payments.failNext = true;
+      await expect(buy('alice', seats)).rejects.toThrow('socket hang up');
+      await ctx.db.query(`UPDATE orders SET created_at = now() - interval '5 minutes'`);
+
+      // Only the background loop runs: no HTTP requests, no simulator.
+      const stop = startMaintenance(ctx.services, { intervalMs: 50, log: { info: () => undefined, error: () => undefined } });
+      try {
+        await expect
+          .poll(async () => (await ctx.db.query('SELECT status FROM orders')).rows[0].status, { timeout: 5000 })
+          .toBe('paid');
+      } finally {
+        await stop();
+      }
+    });
+
+    it('stopping maintenance does not wait for a long reconcile run to finish every order', async () => {
+      for (let i = 0; i < 3; i++) {
+        await ctx.db.query(
+          `INSERT INTO orders (event_id, session_id, subtotal_cents, fees_cents, total_cents, created_at)
+           VALUES ($1, $2, 0, 0, 0, now() - interval '5 minutes')`,
+          [ctx.eventId, `slow_${i}`],
+        );
+      }
+      let lookups = 0;
+      const slow: PaymentProvider = {
+        name: 'slow',
+        charge: () => Promise.reject(new Error('not used')),
+        lookup: async () => {
+          lookups++;
+          await new Promise((r) => setTimeout(r, 1000)); // a slow provider API
+          return null;
+        },
+        cancel: async () => 'not_found',
+      };
+      const stop = startMaintenance(
+        { ...ctx.services, payments: slow },
+        { intervalMs: 20, log: { info: () => undefined, error: () => undefined } },
+      );
+      await expect.poll(() => lookups, { timeout: 2000 }).toBe(1);
+
+      const started = Date.now();
+      await stop();
+      expect(Date.now() - started).toBeLessThan(1500); // finishes the order in hand, skips the rest
+      expect(lookups).toBe(1);
+    });
+  });
+});
+
+describe('stripe outcomes', () => {
+  it('a processing payment leaves the order pending, and giving up cancels it before failing the order', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await admitDirectly(ctx, 'alice');
+    await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
+    const canceled: string[] = [];
+    const intent = { id: 'pi_processing_1', status: 'processing', metadata: {} as Record<string, string> };
+    const client = {
+      paymentIntents: {
+        create: async (params: { metadata: Record<string, string> }) => {
+          intent.metadata = params.metadata;
+          return intent;
+        },
+        search: async () => ({ data: [intent] }),
+        cancel: async (id: string) => {
+          canceled.push(id);
+          intent.status = 'canceled';
+          return intent;
+        },
+      },
+    } as unknown as Stripe;
+    const deps = { ...ctx.services, payments: new StripePaymentProvider('sk_test_stub', client) };
+    const input = {
+      eventId: ctx.eventId,
+      session: 'alice',
+      idempotencyKey: randomUUID(),
+      seatIds: seats,
+      paymentMethod: 'pm_card_visa',
+    };
+
+    await expect(checkout(deps, input)).rejects.toThrow(/processing/);
+    const { rows: pending } = await ctx.db.query('SELECT id, status FROM orders');
+    expect(pending).toEqual([{ id: intent.metadata.orderId, status: 'pending' }]);
+
+    // Still processing 16 minutes later: the reconciler cancels before giving up.
+    await ctx.db.query(`UPDATE orders SET created_at = now() - interval '16 minutes'`);
+    expect(await reconcilePending(deps)).toMatchObject({ failed: 1 });
+    expect(canceled).toEqual(['pi_processing_1']);
+    const { rows: settled } = await ctx.db.query('SELECT status FROM orders');
+    expect(settled).toEqual([{ status: 'failed' }]);
   });
 });

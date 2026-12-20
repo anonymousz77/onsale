@@ -16,6 +16,8 @@ export const keys = {
   sold: (e: string) => `sold:{${e}}`,
   soldLoaded: (e: string) => `sold:{${e}}:loaded`,
   admitterLock: () => 'lock:admitter',
+  maintenanceLock: () => 'lock:maintenance',
+  purgeGate: () => 'maint:purge',
 };
 
 /**
@@ -31,10 +33,17 @@ export function redisTls(url: string): object | undefined {
   }
 }
 
-export function createRedis(url: string): Redis {
+export interface RedisTimeouts {
+  commandTimeoutMs?: number;
+  connectTimeoutMs?: number;
+}
+
+export function createRedis(url: string, timeouts: RedisTimeouts = {}): Redis {
   return new Redis(url, {
     maxRetriesPerRequest: 3,
     enableAutoPipelining: true,
+    commandTimeout: timeouts.commandTimeoutMs ?? 2_000,
+    connectTimeout: timeouts.connectTimeoutMs ?? 5_000,
     tls: redisTls(url),
   });
 }
