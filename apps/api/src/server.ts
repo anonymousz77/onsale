@@ -30,8 +30,15 @@ const config = (() => {
 
 await ensureDatabase(config.DATABASE_URL, { createIfMissing: config.NODE_ENV !== 'production' }).catch(fail);
 await ensureRedis(config.REDIS_URL).catch(fail);
-const db = createPool(config.DATABASE_URL);
-const redis = createRedis(config.REDIS_URL);
+const db = createPool(config.DATABASE_URL, {
+  connectTimeoutMs: config.PG_CONNECT_TIMEOUT_MS,
+  statementTimeoutMs: config.PG_STATEMENT_TIMEOUT_MS,
+  idleInTransactionTimeoutMs: config.PG_IDLE_IN_TX_TIMEOUT_MS,
+});
+const redis = createRedis(config.REDIS_URL, {
+  commandTimeoutMs: config.REDIS_COMMAND_TIMEOUT_MS,
+  connectTimeoutMs: config.REDIS_CONNECT_TIMEOUT_MS,
+});
 
 await migrate(db, (m) => console.log(m));
 if (process.env.SEED_DEMO !== 'false') await seedDemo(db);
@@ -70,6 +77,12 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (shuttingDown) return;
     shuttingDown = true;
     app.log.info({ signal }, 'shutting down');
+    // A hung dependency must not keep a stopping process alive forever.
+    const deadline = setTimeout(() => {
+      app.log.error({ timeoutMs: config.SHUTDOWN_TIMEOUT_MS }, 'shutdown deadline passed, exiting');
+      process.exit(1);
+    }, config.SHUTDOWN_TIMEOUT_MS);
+    deadline.unref();
     await stopMaintenance();
     services.simulator.stop();
     await stopAdmitter();

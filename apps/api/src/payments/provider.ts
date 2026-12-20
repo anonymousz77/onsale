@@ -72,8 +72,13 @@ export class StripePaymentProvider implements PaymentProvider {
   private readonly stripe: Stripe;
 
   /** @param client an already configured client (tests pass a stub); built from `secretKey` otherwise. */
-  constructor(secretKey: string, client?: Stripe) {
-    this.stripe = client ?? new Stripe(secretKey);
+  constructor(
+    secretKey: string,
+    client?: Stripe,
+    { timeoutMs = 10_000, maxNetworkRetries = 2 }: { timeoutMs?: number; maxNetworkRetries?: number } = {},
+  ) {
+    // Retries are safe: every create carries an idempotency key, and reads are idempotent.
+    this.stripe = client ?? new Stripe(secretKey, { timeout: timeoutMs, maxNetworkRetries });
   }
 
   async charge(req: ChargeRequest): Promise<ChargeResult> {

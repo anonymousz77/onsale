@@ -55,6 +55,24 @@ const EnvSchema = z.object({
   /** 'redis' shares limits across instances; 'memory' saves Redis commands on single-instance free-tier deploys. */
   RATE_LIMIT_STORE: z.enum(['redis', 'memory']).default('redis'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  // Timeouts: a slow dependency must fail a request, never hang it (or a shutdown) forever.
+  /** Give up opening a Postgres connection after this long. */
+  PG_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
+  /** Postgres cancels any single statement that runs longer than this. */
+  PG_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
+  /** Postgres ends a session that sits idle inside an open transaction for this long. */
+  PG_IDLE_IN_TX_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  /** A Redis command that gets no reply within this long fails. */
+  REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
+  /** Give up opening a Redis connection after this long. */
+  REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
+  /** Per-request timeout for Stripe API calls. */
+  STRIPE_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  /** Stripe retries network failures this many times (safe: every call carries an idempotency key). */
+  STRIPE_MAX_NETWORK_RETRIES: z.coerce.number().int().min(0).default(2),
+  /** Graceful shutdown waits this long for in-flight work, then exits anyway. */
+  SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
 });
 
 export type Config = z.infer<typeof EnvSchema>;
