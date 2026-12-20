@@ -17,6 +17,7 @@ export const keys = {
   soldLoaded: (e: string) => `sold:{${e}}:loaded`,
   admitterLock: () => 'lock:admitter',
   maintenanceLock: () => 'lock:maintenance',
+  purgeGate: () => 'maint:purge',
 };
 
 /**

@@ -4,11 +4,10 @@ import { createPool } from './db/pool.js';
 import { migrate } from './db/migrate.js';
 import { seedDemo } from './db/seed.js';
 import { ensureDatabase, ensureRedis, StartupError } from './db/preflight.js';
-import { createRedis, keys } from './lib/redis.js';
-import { withRedisLock } from './lib/lock.js';
+import { createRedis } from './lib/redis.js';
 import { buildApp, createServices } from './app.js';
 import { startAdmitter } from './queue/admitter.js';
-import { reconcilePending } from './checkout/reconciler.js';
+import { startMaintenance } from './maintenance.js';
 
 loadEnvFiles();
 
@@ -59,22 +58,8 @@ const stopAdmitter = config.RUN_ADMITTER
     })
   : async () => undefined;
 
-// One reconciler run at a time: never overlap on this instance (in-flight guard),
-// and never across instances (Redis lock, released only by its owner).
-let reconciling = false;
-const reconcileTimer = setInterval(() => {
-  if (isIdle() || reconciling) return;
-  reconciling = true;
-  withRedisLock(redis, keys.maintenanceLock(), 60_000, async () => {
-    const r = await reconcilePending(services);
-    if (r.paid || r.failed) app.log.info(r, 'reconciler settled orders');
-    await services.idempotency.purgeOlderThan(24).catch(() => undefined);
-  })
-    .catch((err) => app.log.error({ err }, 'reconciler failed'))
-    .finally(() => {
-      reconciling = false;
-    });
-}, 30_000);
+// Settle stuck orders and purge old keys whenever there is work, busy or not.
+const stopMaintenance = startMaintenance(services, { log: app.log });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 
@@ -85,7 +70,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (shuttingDown) return;
     shuttingDown = true;
     app.log.info({ signal }, 'shutting down');
-    clearInterval(reconcileTimer);
+    await stopMaintenance();
     services.simulator.stop();
     await stopAdmitter();
     await app.close();

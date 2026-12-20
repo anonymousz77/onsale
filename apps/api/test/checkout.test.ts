@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkout, markFailed } from '../src/checkout/checkout.js';
 import { reconcilePending } from '../src/checkout/reconciler.js';
 import { IdempotencyStore } from '../src/checkout/idempotency.js';
+import { startMaintenance } from '../src/maintenance.js';
 import type Stripe from 'stripe';
 import {
   StripePaymentProvider,
@@ -228,6 +229,23 @@ describe('checkout', () => {
       const replay = await buy('alice', seats, { key, hold: false });
       expect(replay.statusCode).toBe(201);
       expect(payments.charged.size).toBe(1);
+    });
+
+    it('settles a stale pending order on a quiet site, with no buyer traffic at all', async () => {
+      const seats = await firstSeats(ctx, 1);
+      payments.failNext = true;
+      await expect(buy('alice', seats)).rejects.toThrow('socket hang up');
+      await ctx.db.query(`UPDATE orders SET created_at = now() - interval '5 minutes'`);
+
+      // Only the background loop runs: no HTTP requests, no simulator.
+      const stop = startMaintenance(ctx.services, { intervalMs: 50, log: { info: () => undefined, error: () => undefined } });
+      try {
+        await expect
+          .poll(async () => (await ctx.db.query('SELECT status FROM orders')).rows[0].status, { timeout: 5000 })
+          .toBe('paid');
+      } finally {
+        await stop();
+      }
     });
   });
 });

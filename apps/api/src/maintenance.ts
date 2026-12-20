@@ -1,0 +1,76 @@
+import type { Services } from './app.js';
+import { reconcilePending, STALE_AFTER_SEC } from './checkout/reconciler.js';
+import { withRedisLock } from './lib/lock.js';
+import { keys } from './lib/redis.js';
+
+/** The lock lapses on its own if a run dies, so a crashed instance never blocks the others. */
+const LOCK_TTL_MS = 60_000;
+/** Idempotency keys live 24 h; purging them more than hourly buys nothing. */
+const PURGE_EVERY_MS = 60 * 60_000;
+
+export interface MaintenanceResult {
+  /** False when another instance was already running maintenance. */
+  ran: boolean;
+  reconciled?: { paid: number; failed: number; unresolved: number };
+  purgedKeys?: number;
+}
+
+/**
+ * Background housekeeping, safe to call from anywhere, any number of times:
+ *  - settle orders stuck in 'pending' (only when a cheap check finds some), and
+ *  - purge expired idempotency keys (at most hourly).
+ *
+ * Driven by whether there is work, never by whether there is traffic: on a quiet
+ * site a charged order must still be settled. One run at a time across all
+ * instances, through a Redis lock that only its owner releases.
+ */
+export async function runMaintenance(
+  s: Pick<Services, 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics'>,
+): Promise<MaintenanceResult> {
+  const outcome = await withRedisLock(s.redis, keys.maintenanceLock(), LOCK_TTL_MS, async () => {
+    const result: MaintenanceResult = { ran: true };
+    const { rows } = await s.db.query<{ stale: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM orders WHERE status = 'pending' AND created_at < now() - make_interval(secs => $1)
+       ) AS stale`,
+      [STALE_AFTER_SEC],
+    );
+    if (rows[0]?.stale) result.reconciled = await reconcilePending(s);
+    if ((await s.redis.set(keys.purgeGate(), '1', 'PX', PURGE_EVERY_MS, 'NX')) === 'OK') {
+      result.purgedKeys = await s.idempotency.purgeOlderThan(24);
+    }
+    return result;
+  });
+  return outcome.ran ? outcome.result : { ran: false };
+}
+
+interface MaintenanceLog {
+  info: (obj: object, msg: string) => void;
+  error: (obj: object, msg: string) => void;
+}
+
+/**
+ * Run maintenance on a timer, for long-running Node servers. Never overlaps itself
+ * on this instance. Returns a stop function that waits for an in-flight run.
+ */
+export function startMaintenance(
+  s: Parameters<typeof runMaintenance>[0],
+  { intervalMs = 30_000, log }: { intervalMs?: number; log: MaintenanceLog },
+): () => Promise<void> {
+  let inFlight: Promise<void> | null = null;
+  const timer = setInterval(() => {
+    if (inFlight) return;
+    inFlight = runMaintenance(s)
+      .then((r) => {
+        if (r.reconciled && (r.reconciled.paid || r.reconciled.failed)) log.info(r.reconciled, 'maintenance settled orders');
+      })
+      .catch((err: unknown) => log.error({ err }, 'maintenance failed'))
+      .finally(() => {
+        inFlight = null;
+      });
+  }, intervalMs);
+  return async () => {
+    clearInterval(timer);
+    await inFlight;
+  };
+}
