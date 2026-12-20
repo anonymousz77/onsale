@@ -2,6 +2,7 @@ import type { Services } from './app.js';
 import { reconcilePending, STALE_AFTER_SEC } from './checkout/reconciler.js';
 import { withRedisLock } from './lib/lock.js';
 import { keys } from './lib/redis.js';
+import { maybeAutoReset } from './events/autoReset.js';
 
 /** The lock lapses on its own if a run dies, so a crashed instance never blocks the others. */
 const LOCK_TTL_MS = 60_000;
@@ -13,19 +14,22 @@ export interface MaintenanceResult {
   ran: boolean;
   reconciled?: { paid: number; failed: number; unresolved: number };
   purgedKeys?: number;
+  /** Demo events put back on sale in this run. */
+  autoReset?: string[];
 }
 
 /**
  * Background housekeeping, safe to call from anywhere, any number of times:
  *  - settle orders stuck in 'pending' (only when a cheap check finds some), and
- *  - purge expired idempotency keys (at most hourly).
+ *  - purge expired idempotency keys (at most hourly), and
+ *  - in the public demo, put an onsale that has been sold out for a while back on sale.
  *
  * Driven by whether there is work, never by whether there is traffic: on a quiet
  * site a charged order must still be settled. One run at a time across all
  * instances, through a Redis lock that only its owner releases.
  */
 export async function runMaintenance(
-  s: Pick<Services, 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics'>,
+  s: Pick<Services, 'config' | 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics' | 'events' | 'simulator'>,
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<MaintenanceResult> {
   const outcome = await withRedisLock(s.redis, keys.maintenanceLock(), LOCK_TTL_MS, async () => {
@@ -39,6 +43,12 @@ export async function runMaintenance(
     if (rows[0]?.stale) result.reconciled = await reconcilePending(s, { signal });
     if (!signal?.aborted && (await s.redis.set(keys.purgeGate(), '1', 'PX', PURGE_EVERY_MS, 'NX')) === 'OK') {
       result.purgedKeys = await s.idempotency.purgeOlderThan(24);
+    }
+    if (s.config.DEMO_MODE && !signal?.aborted) {
+      result.autoReset = [];
+      for (const eventId of await s.events.listOpenEvents()) {
+        if (await maybeAutoReset(s, eventId)) result.autoReset.push(eventId);
+      }
     }
     return result;
   });

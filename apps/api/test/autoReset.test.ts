@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AUTO_RESET_AFTER_MS, maybeAutoReset } from '../src/events/autoReset.js';
+import { runMaintenance } from '../src/maintenance.js';
 import { reset, setup, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
@@ -49,6 +50,14 @@ describe('auto-reset of a sold-out demo', () => {
     await sell(696, AUTO_RESET_AFTER_MS + 60_000);
     const results = await Promise.all([1, 2, 3, 4].map(() => maybeAutoReset(ctx.services, ctx.eventId)));
     expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await sold()).toBe(0);
+  });
+
+  it('runs from maintenance, and only in demo mode', async () => {
+    await sell(696, AUTO_RESET_AFTER_MS + 60_000);
+    await runMaintenance({ ...ctx.services, config: { ...ctx.config, DEMO_MODE: false } });
+    expect(await sold()).toBe(696);
+    await runMaintenance({ ...ctx.services, config: { ...ctx.config, DEMO_MODE: true } });
     expect(await sold()).toBe(0);
   });
 });
