@@ -20,6 +20,14 @@ k6 run -e API=http://localhost:4000 -e BUYERS=2000 load/onsale-spike.js
 npm run verify:sales -w @onsale/api               # audits Postgres for oversells and pricing errors
 ```
 
+Add `-e LANDING=2000` to also run 2,000 landing-page browsers that load the event and poll
+`/stats` every 2 s while the spike is on (the traffic an open event page generates).
+
+The **Load test** GitHub Actions workflow (`.github/workflows/load.yml`, run from the Actions tab)
+does all of the above on a fresh runner with 2,000 buyers and 2,000 landing browsers, audits
+the sales, and uploads the k6 summary as an artifact. It only ever targets the local stack it
+starts on the runner.
+
 ## Latest result
 
 2,000 buyers competing for 696 seats. One API process, Postgres 16, Redis 7 and k6 itself

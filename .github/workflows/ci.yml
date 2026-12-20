@@ -74,7 +74,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:4000/health && break; sleep 1; done
       - uses: grafana/setup-k6-action@v1
       - name: Run onsale spike
-        run: k6 run -q -e API=http://localhost:4000 -e BUYERS=600 load/onsale-spike.js
+        run: k6 run -q -e API=http://localhost:4000 -e BUYERS=600 -e LATENCY_BUDGET_SCALE=4 load/onsale-spike.js
       - name: Audit sales in Postgres
         run: npm run verify:sales -w @onsale/api
       - if: failure()

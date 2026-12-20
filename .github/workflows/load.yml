@@ -1,0 +1,88 @@
+name: Load test
+
+# Full-size onsale spike against a throwaway local stack on the runner.
+# Never points at a hosted environment. Run it from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      buyers:
+        description: Buyers competing for the 696 seats
+        type: number
+        default: 2000
+      landing:
+        description: Landing-page browsers polling /stats every 2 s
+        type: number
+        default: 2000
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: Onsale spike (${{ inputs.buyers }} buyers, ${{ inputs.landing }} landing browsers)
+    # Pinned so before/after runs use the same hardware class.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: onsale
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/onsale
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @onsale/api
+      - name: Runner hardware
+        run: |
+          nproc
+          free -m
+          ulimit -n 65536 || true
+      - name: Start API
+        run: |
+          ./apps/api/scripts/start-loadtest-api.sh > api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:4000/health && break; sleep 1; done
+      - uses: grafana/setup-k6-action@v1
+      - name: Run onsale spike
+        id: k6
+        # Threshold breaches are results to record, not a reason to skip the audit.
+        continue-on-error: true
+        env:
+          BUYERS: ${{ inputs.buyers }}
+          LANDING: ${{ inputs.landing }}
+        run: |
+          [[ "$BUYERS" =~ ^[0-9]+$ && "$LANDING" =~ ^[0-9]+$ ]] || { echo "buyers and landing must be whole numbers"; exit 2; }
+          ulimit -n 65536 || true
+          k6 run -e API=http://localhost:4000 -e BUYERS="$BUYERS" -e LANDING="$LANDING" \
+            --summary-export=k6-summary.json load/onsale-spike.js | tee k6-output.txt
+          exit "${PIPESTATUS[0]}"
+      - name: Audit sales in Postgres
+        run: npm run verify:sales -w @onsale/api | tee verify-sales.txt
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-results
+          path: |
+            k6-summary.json
+            k6-output.txt
+            verify-sales.txt
+            api.log
+      - name: Thresholds
+        if: steps.k6.outcome == 'failure'
+        run: echo "::warning::k6 thresholds were breached; see k6-output.txt in the artifact."
