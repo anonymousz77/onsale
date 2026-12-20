@@ -6,19 +6,21 @@ A virtual waiting room, all-or-nothing seat holds and idempotent checkout, with 
 database guarantee that no seat is ever sold twice. Load-tested with k6 and audited
 against Postgres after every run.
 
-[![CI](https://github.com/Tariqali13/onsale/actions/workflows/ci.yml/badge.svg)](https://github.com/Tariqali13/onsale/actions/workflows/ci.yml)
+[![CI](https://github.com/anonymousz77/onsale/actions/workflows/ci.yml/badge.svg)](https://github.com/anonymousz77/onsale/actions/workflows/ci.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 
 <p align="center">
   <img src="docs/screenshots/seat-map.png" alt="Seat map with four held seats and a five-minute hold timer" width="860">
 </p>
 
+Built on [Tariq Ali's MIT-licensed onsale](https://github.com/Tariqali13/onsale) and
+extended from there; see [What I changed](#what-i-changed).
+
 ## Why this exists
 
-I spent several years on a large event-ticketing platform, where an onsale can mean
-thousands of tickets gone in minutes while thousands more people wait in a queue. That
-work is in private repositories, so this project rebuilds the core problems from
-scratch, in the open, with the trade-offs written down:
+A big ticket onsale means thousands of tickets gone in minutes while thousands more
+people wait in a queue. This project works through the core problems of that moment in
+the open, with the trade-offs written down:
 
 - **Fairness under a thundering herd.** Everyone arrives at 10:00:00. Who gets in first,
   and how do you protect the rest of the system while they wait?
@@ -97,7 +99,7 @@ an onsale, so it is served once with cache headers. Live state is a separate str
 one character per seat (`a`, `h`, `s`), built from a shared 250 ms snapshot. Redis load
 stays flat no matter how many people are looking at the map.
 
-More detail, including what I'd change for a real deployment, is in
+More detail, including what would change for a real deployment, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Key decisions are recorded as
 [ADRs](docs/adr).
 
@@ -115,16 +117,19 @@ exactly the behaviour worth testing:
   retry then replays `201`.
 - Waiting-room fairness, capacity limits, ghost skipping, claim windows, and that only
   one of three competing admitters ever admits.
+- A late status change (a reconciler racing a checkout) never undoes a paid order, a
+  payment still `processing` at the bank keeps its order pending instead of failing it,
+  and a stuck order is settled even when nobody is using the site.
 
 ```bash
-npm test          # 37 API integration tests + 5 web unit tests
+npm test          # 57 API integration tests + 8 web unit tests
 ```
 
 ## Try it
 
-**Live demo: [onsalerender.netlify.app](https://onsalerender.netlify.app)** (free tier: the first
-visit after a quiet spell takes ~30 s while the API wakes up). Deployment notes are in
-[DEPLOY.md](DEPLOY.md).
+A live demo of this version is on its way (Vercel). Until then, the original project's
+demo is at [onsalerender.netlify.app](https://onsalerender.netlify.app). Deployment notes
+are in [DEPLOY.md](DEPLOY.md).
 
 Open the **Live ops** page, release 500 simulated buyers, then join the queue yourself
 and compete with them for seats. The test cards cover a decline and a slow network, so
@@ -156,6 +161,44 @@ Postgres or Redis can't be reached it says which one and how to fix it.
 Add Prometheus and a pre-built Grafana dashboard with
 `docker compose --profile observability up`.
 
+## What I changed
+
+Work on top of the original project, newest last. Each item is its own commit with a test.
+
+- Moved the project to its own repository, kept the full upstream history, and pointed
+  CI at it.
+- Added landing-page traffic (event page plus `/stats` polling) to the k6 spike and a
+  manually triggered **Load test** workflow that runs 2,000 buyers and 2,000 landing
+  browsers on a fresh runner, audits sales and uploads the results. The baseline run
+  showed landing-page polling starving checkout (checkout p95 47 s), which later work
+  targets.
+- **Rejoining buyers:** a buyer who left or bought and then queued again got only the
+  30-second claim window instead of the full 10 minutes, and a lapsed pass still counted
+  as "active". Both fixed in the Lua scripts.
+- **Guarded order changes:** an order now changes status only from `pending`, and only
+  the winner of that change touches seats, the sold set and the tickets count. A failure
+  arriving after a payment no longer deletes a paid order's seats, and checkout answers
+  with whatever was actually recorded. The reconciler runs one at a time across
+  instances (a Redis lock, not a Postgres advisory lock, so it works behind a
+  transaction pooler).
+- **No stuck idempotency keys:** the order, its seats and the key's link to the order
+  commit in one transaction, so a failure can't leave a key blocking retries for 24 h.
+- **Stripe outcomes:** `processing` and `requires_capture` are treated as unknown (the
+  order stays pending) instead of as declines, and before giving up on an unconfirmed
+  payment the reconciler cancels it, so it can never succeed after the order is failed.
+- **Health checks that fail:** `/health` and `/readyz` return 503 when Postgres or
+  Redis is down; `/livez` is the liveness check the Docker image uses.
+- **Maintenance on quiet sites:** settling stuck orders and purging old keys used to
+  stop whenever there was no buyer traffic. It now runs whenever stale orders exist.
+- **Timeouts everywhere:** Postgres connect, statement and idle-in-transaction
+  timeouts (set after connecting, so they also work behind a connection pooler), Redis
+  command and connect timeouts, Stripe request timeout and retries, and a shutdown
+  deadline, all configurable. Shutdown drains HTTP requests while background work stops,
+  and a charged order is retried briefly before it is left to the reconciler.
+- **Windows and concurrent boots:** `npm run migrate` and `npm run seed` silently did
+  nothing on Windows; they now run (and read `.env` like the server). Seeding is one
+  transaction with `ON CONFLICT`, so instances booting together create one event.
+
 ## Stack
 
 | | |
@@ -185,4 +228,5 @@ infra/         Prometheus and Grafana provisioning
 
 ---
 
-Built by [Tariq Ali](https://tariqali.dev). The band, venue and payments are fictional.
+Based on [onsale](https://github.com/Tariqali13/onsale) by [Tariq Ali](https://tariqali.dev)
+(MIT). Extended by Lakshya Jain. The band, venue and payments are fictional.

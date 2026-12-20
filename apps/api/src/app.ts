@@ -59,7 +59,12 @@ export function createServices(config: Config, db: Db, redis: Redis, log: CrowdS
   const idempotency = new IdempotencyStore(db);
   const provider =
     payments ??
-    (config.PAYMENT_PROVIDER === 'stripe' ? new StripePaymentProvider(config.STRIPE_SECRET_KEY!) : new MockPaymentProvider());
+    (config.PAYMENT_PROVIDER === 'stripe'
+      ? new StripePaymentProvider(config.STRIPE_SECRET_KEY!, undefined, {
+          timeoutMs: config.STRIPE_TIMEOUT_MS,
+          maxNetworkRetries: config.STRIPE_MAX_NETWORK_RETRIES,
+        })
+      : new MockPaymentProvider());
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
   const simulator = new CrowdSimulator({ db, holds, room, payments: provider, idempotency, metrics, events, seatMap }, log);
   return { config, db, redis, metrics, room, tokens, holds, events, seatMap, idempotency, payments: provider, simulator };
@@ -91,14 +96,15 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
     allowedHeaders: ['content-type', 'authorization', 'idempotency-key', 'x-session-id'],
   });
-  if (config.RATE_LIMIT_ENABLED) await app.register(rateLimit, {
-    global: true,
-    max: 300,
-    timeWindow: '1 minute',
-    redis: config.NODE_ENV === 'test' || config.RATE_LIMIT_STORE === 'memory' ? undefined : services.redis,
-    nameSpace: 'rl:',
-    skipOnError: true, // fail open: a Redis blip must not take the storefront down
-  });
+  if (config.RATE_LIMIT_ENABLED)
+    await app.register(rateLimit, {
+      global: true,
+      max: 300,
+      timeWindow: '1 minute',
+      redis: config.NODE_ENV === 'test' || config.RATE_LIMIT_STORE === 'memory' ? undefined : services.redis,
+      nameSpace: 'rl:',
+      skipOnError: true, // fail open: a Redis blip must not take the storefront down
+    });
   await app.register(swagger, {
     openapi: {
       info: {
@@ -147,7 +153,8 @@ export function requireAccess(services: Services) {
       throw new AppError(401, 'access_required', 'You need to pass through the waiting room first.');
     }
     const claims = await services.tokens.verify(header.slice(7));
-    if (claims.eventId !== req.params.eventId) throw new AppError(403, 'wrong_event', 'This access pass is for a different event.');
+    if (claims.eventId !== req.params.eventId)
+      throw new AppError(403, 'wrong_event', 'This access pass is for a different event.');
     if (!(await services.room.isActive(claims.eventId, claims.session))) {
       throw new AppError(401, 'access_expired', 'Your shopping window has ended. Please rejoin the queue.');
     }

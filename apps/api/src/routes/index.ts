@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { requireAccess, type Services } from '../app.js';
@@ -16,11 +16,20 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   const app = fastify.withTypeProvider<ZodTypeProvider>();
   const guard = requireAccess(s);
 
-  app.get('/health', { schema: { hide: true } }, async () => {
+  // Liveness: the process is up and serving. Never touches a dependency, so a slow
+  // database can't get a healthy process restarted.
+  app.get('/livez', { schema: { hide: true }, config: { rateLimit: false } }, async () => ({ ok: true }));
+
+  // Readiness: Postgres and Redis both answer. 503 otherwise, so load balancers and
+  // container health checks stop sending traffic. /health is the same check.
+  const readiness = async (_req: unknown, reply: FastifyReply) => {
     const [db, redis] = await Promise.allSettled([s.db.query('SELECT 1'), s.redis.ping()]);
     const ok = db.status === 'fulfilled' && redis.status === 'fulfilled';
+    if (!ok) reply.code(503);
     return { ok, db: db.status === 'fulfilled', redis: redis.status === 'fulfilled' };
-  });
+  };
+  app.get('/readyz', { schema: { hide: true } }, readiness);
+  app.get('/health', { schema: { hide: true } }, readiness);
 
   app.get('/metrics', { schema: { hide: true }, config: { rateLimit: false } }, async (_req, reply) => {
     reply.header('content-type', s.metrics.registry.contentType);

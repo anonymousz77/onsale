@@ -99,12 +99,16 @@ to the order total. `verify:sales` re-prices every paid order after a load test.
 The public demo runs on Render (API), Neon (Postgres), Upstash (Redis) and Vercel or
 Netlify (web). Two choices exist only because of that:
 
-- The admitter and reconciler **sleep when nobody is using the site**, so an idle demo
-  spends zero Redis commands instead of ~170k a day on lock renewals.
+- The admitter **sleeps when nobody is using the site**, so an idle demo spends no Redis
+  commands on lock renewals (~170k a day otherwise).
+- Maintenance (settling stuck orders, purging old idempotency keys) does **not** sleep: a
+  charged order must be settled even on a quiet site. Every 30 s it takes a Redis lock and
+  checks an hourly purge gate (three commands), runs one indexed `EXISTS` query for stale
+  pending orders, and only does real work when that finds something.
 - Rate limiting uses an in-memory store (`RATE_LIMIT_STORE=memory`), which is correct for
   a single instance and saves a Redis call per request.
 
-## What I'd change for a real onsale
+## What would change for a real onsale
 
 - **Queue in front of the origin.** Run the waiting room at the CDN edge (e.g. a Worker
   plus a durable store) so queued buyers never reach the API at all.

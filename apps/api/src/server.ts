@@ -7,7 +7,7 @@ import { ensureDatabase, ensureRedis, StartupError } from './db/preflight.js';
 import { createRedis } from './lib/redis.js';
 import { buildApp, createServices } from './app.js';
 import { startAdmitter } from './queue/admitter.js';
-import { reconcilePending } from './checkout/reconciler.js';
+import { startMaintenance } from './maintenance.js';
 
 loadEnvFiles();
 
@@ -30,8 +30,15 @@ const config = (() => {
 
 await ensureDatabase(config.DATABASE_URL, { createIfMissing: config.NODE_ENV !== 'production' }).catch(fail);
 await ensureRedis(config.REDIS_URL).catch(fail);
-const db = createPool(config.DATABASE_URL);
-const redis = createRedis(config.REDIS_URL);
+const db = createPool(config.DATABASE_URL, {
+  connectTimeoutMs: config.PG_CONNECT_TIMEOUT_MS,
+  statementTimeoutMs: config.PG_STATEMENT_TIMEOUT_MS,
+  idleInTransactionTimeoutMs: config.PG_IDLE_IN_TX_TIMEOUT_MS,
+});
+const redis = createRedis(config.REDIS_URL, {
+  commandTimeoutMs: config.REDIS_COMMAND_TIMEOUT_MS,
+  connectTimeoutMs: config.REDIS_CONNECT_TIMEOUT_MS,
+});
 
 await migrate(db, (m) => console.log(m));
 if (process.env.SEED_DEMO !== 'false') await seedDemo(db);
@@ -58,13 +65,8 @@ const stopAdmitter = config.RUN_ADMITTER
     })
   : async () => undefined;
 
-const reconcileTimer = setInterval(() => {
-  if (isIdle()) return;
-  reconcilePending(services)
-    .then((r) => (r.paid || r.failed) && app.log.info(r, 'reconciler settled orders'))
-    .catch((err) => app.log.error({ err }, 'reconciler failed'));
-  services.idempotency.purgeOlderThan(24).catch(() => undefined);
-}, 30_000);
+// Settle stuck orders and purge old keys whenever there is work, busy or not.
+const stopMaintenance = startMaintenance(services, { log: app.log });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 
@@ -75,10 +77,15 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (shuttingDown) return;
     shuttingDown = true;
     app.log.info({ signal }, 'shutting down');
-    clearInterval(reconcileTimer);
+    // A hung dependency must not keep a stopping process alive forever.
+    const deadline = setTimeout(() => {
+      app.log.error({ timeoutMs: config.SHUTDOWN_TIMEOUT_MS }, 'shutdown deadline passed, exiting');
+      process.exit(1);
+    }, config.SHUTDOWN_TIMEOUT_MS);
+    deadline.unref();
+    // Stop taking requests and drain in-flight ones while background work winds down.
     services.simulator.stop();
-    await stopAdmitter();
-    await app.close();
+    await Promise.all([app.close(), stopMaintenance(), stopAdmitter()]);
     await Promise.allSettled([db.end(), redis.quit()]);
     process.exit(0);
   });
