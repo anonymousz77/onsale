@@ -40,13 +40,7 @@ export async function reconcilePending(
     if (signal?.aborted) break; // shutting down: leave the rest for the next run or instance
     const result = await deps.payments.lookup(o.id);
     if (result?.status === 'succeeded') {
-      const won = await markPaid(deps, {
-        orderId: o.id,
-        eventId: o.event_id,
-        session: o.session_id,
-        seatIds: o.seat_ids,
-        reference: result.reference,
-      });
+      const won = await markPaid(deps, { orderId: o.id, reference: result.reference });
       if (!won) continue; // settled elsewhere in the meantime
       await deps.idempotency.completeByOrder(o.id, {
         statusCode: 201,
@@ -61,7 +55,8 @@ export async function reconcilePending(
         continue;
       }
       const reason = result?.status === 'declined' ? result.reason : 'Payment could not be confirmed';
-      if (!(await markFailed(deps, { orderId: o.id, eventId: o.event_id, reason, seatIds: o.seat_ids }))) continue;
+      const paymentStatus = result?.status === 'declined' ? 'failed' : 'canceled';
+      if (!(await markFailed(deps, { orderId: o.id, reason, paymentStatus }))) continue;
       await deps.idempotency.completeByOrder(o.id, {
         statusCode: 402,
         body: { error: { code: 'payment_declined', message: reason }, orderId: o.id, status: 'failed' },

@@ -7,6 +7,7 @@ import { AppError, isUniqueViolation } from '../lib/errors.js';
 import type { Metrics } from '../lib/metrics.js';
 import { hashRequest, type IdempotencyStore, type StoredResponse } from './idempotency.js';
 import { priceSeats } from './pricing.js';
+import { transition, type Effects } from './transition.js';
 
 /** Extra time holds get while payment is in flight, so they can't expire mid-charge. */
 const PAYMENT_GRACE_SEC = 120;
@@ -81,10 +82,11 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
           [eventId, session, price.subtotalCents, price.feesCents, price.totalCents],
         );
         const id = rows[0]!.id;
-        await tx.query(
-          `INSERT INTO order_seats (order_id, event_id, seat_id) SELECT $1, $2, unnest($3::uuid[])`,
-          [id, eventId, seatIds],
-        );
+        await tx.query(`INSERT INTO order_seats (order_id, event_id, seat_id) SELECT $1, $2, unnest($3::uuid[])`, [
+          id,
+          eventId,
+          seatIds,
+        ]);
         await idempotency.attachOrder(session, idempotencyKey, id, tx);
         return id;
       });
@@ -109,8 +111,8 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
     // turn a charged order into an error: retry the settle a couple of times first.
     const won = await retrySettle(() =>
       charge.status === 'succeeded'
-        ? markPaid(deps, { orderId: orderId!, eventId, session, seatIds, reference: charge.reference })
-        : markFailed(deps, { orderId: orderId!, eventId, reason: charge.reason, seatIds }),
+        ? markPaid(deps, { orderId: orderId!, reference: charge.reference })
+        : markFailed(deps, { orderId: orderId!, reason: charge.reason }),
     );
     const settled = won
       ? charge.status === 'succeeded'
@@ -187,44 +189,50 @@ async function readSettled(
 }
 
 /**
- * pending → paid. Returns false, and does nothing else, if the order was no longer
- * pending (another instance or the reconciler settled it first).
+ * pending → paid, through transition(). Returns false, and does nothing else, if the
+ * order was no longer pending (another instance or the reconciler settled it first).
+ * Redis changes only after the commit, and only for the winner.
  */
 export async function markPaid(
   deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics'>,
-  o: { orderId: string; eventId: string; session: string; seatIds: string[]; reference: string },
+  o: { orderId: string; reference: string },
 ): Promise<boolean> {
-  const { rowCount } = await deps.db.query(
-    `UPDATE orders SET status = 'paid', payment_ref = $2, updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING id`,
-    [o.orderId, o.reference],
+  const effects = await withTx(deps.db, (tx) =>
+    transition(tx, o.orderId, 'pending', 'paid', { paymentStatus: 'succeeded', paymentRef: o.reference }),
   );
-  if (!rowCount) return false;
-  await deps.holds.commitSold(o.eventId, o.session, o.seatIds);
-  await deps.room.release(o.eventId, o.session, 60); // free the slot for the next person in line, after a short grace
-  deps.metrics.ticketsSold.inc(o.seatIds.length);
+  if (!effects) return false;
+  await applyEffects(deps, effects);
   return true;
 }
 
 /**
- * pending → failed. The status changes first; only if that wins are the order's
- * seats released. Returns false, and changes nothing, if the order was no longer
- * pending: a paid order's seats and sold set are never touched.
+ * pending → failed, through transition(). The status changes first; only if that wins
+ * are the order's seats released. Returns false, and changes nothing, if the order was
+ * no longer pending: a paid order's seats and sold set are never touched.
  */
 export async function markFailed(
   deps: Pick<CheckoutDeps, 'db' | 'holds'>,
-  o: { orderId: string; eventId: string; reason: string; seatIds: string[] },
+  o: { orderId: string; reason: string; paymentStatus?: 'failed' | 'canceled' },
 ): Promise<boolean> {
-  // Deleting order_seats frees the UNIQUE slots; the buyer's Redis holds are
-  // still in place, so they can retry with another card without losing seats.
-  const won = await withTx(deps.db, async (tx) => {
-    const { rowCount } = await tx.query(
-      `UPDATE orders SET status = 'failed', failure_reason = $2, updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING id`,
-      [o.orderId, o.reason],
-    );
-    if (!rowCount) return false;
-    await tx.query('DELETE FROM order_seats WHERE order_id = $1', [o.orderId]);
-    return true;
-  });
-  if (won) await deps.holds.unmarkSold(o.eventId, o.seatIds);
-  return won;
+  const effects = await withTx(deps.db, (tx) =>
+    transition(tx, o.orderId, 'pending', 'failed', { reason: o.reason, paymentStatus: o.paymentStatus ?? 'failed' }),
+  );
+  if (!effects) return false;
+  await applyEffects(deps, effects);
+  return true;
+}
+
+/**
+ * Redis side of a committed status change. For paid: the seats become sold and the
+ * buyer's slot goes to the next person in line after a short grace. For failed: the
+ * seats are unmarked; the buyer's holds stay, so they can retry with another card.
+ */
+async function applyEffects(deps: Partial<Pick<CheckoutDeps, 'room' | 'metrics'>> & Pick<CheckoutDeps, 'holds'>, e: Effects) {
+  if (e.status === 'paid') {
+    await deps.holds.commitSold(e.eventId, e.session, e.seatIds);
+    await deps.room?.release(e.eventId, e.session, 60);
+    deps.metrics?.ticketsSold.inc(e.seatIds.length);
+  } else {
+    await deps.holds.unmarkSold(e.eventId, e.seatIds);
+  }
 }
