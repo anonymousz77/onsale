@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createRedis, keys } from '../src/lib/redis.js';
 import { loadConfig } from '../src/config.js';
@@ -32,6 +32,26 @@ async function enterStore(): Promise<{ queueToken: string; token: string }> {
 }
 
 describe('HTTP API', () => {
+  it('50 concurrent /stats calls run the sales query once, and the response is CDN-cacheable', async () => {
+    const spy = vi.spyOn(ctx.services.events, 'salesSummary');
+    try {
+      const responses = await Promise.all(
+        Array.from({ length: 50 }, () => app.inject({ url: `/events/${ctx.eventId}/stats` })),
+      );
+      for (const res of responses) expect(res.statusCode).toBe(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(responses[0]!.headers['cache-control']).toBe('public, s-maxage=1, stale-while-revalidate=2');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('the event response is cacheable at the edge for 30 s', async () => {
+    const res = await app.inject({ url: `/events/${ctx.eventId}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('public, s-maxage=30');
+  });
+
   it('the sold-set loaded flag expires, and reloading never drops a seat already marked sold', async () => {
     const { seats } = await ctx.services.events.seats(ctx.eventId);
     const ttl = await ctx.redis.ttl(keys.soldLoaded(ctx.eventId));

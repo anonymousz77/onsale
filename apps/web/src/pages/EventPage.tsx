@@ -10,7 +10,8 @@ export function EventPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: event, error } = useEvent();
-  const { data: stats } = useStats(event?.id);
+  // The landing page only shows seats left and people waiting: every 5 s is plenty.
+  const { data: stats } = useStats(event?.id, 5000);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
 

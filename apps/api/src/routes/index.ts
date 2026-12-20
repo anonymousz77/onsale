@@ -8,7 +8,6 @@ import { WaitingRoom } from '../queue/waitingRoom.js';
 import { allInPrice } from '../checkout/pricing.js';
 import { checkout } from '../checkout/checkout.js';
 import { resetEvent } from '../events/reset.js';
-import { maybeAutoReset } from '../events/autoReset.js';
 import { MAX_CACHED_EVENTS } from '../events/eventsRepo.js';
 import { setBounded } from '../lib/bounded.js';
 
@@ -60,10 +59,9 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
         params: z.object({ eventId: z.string().min(1).max(80) }),
       },
     },
-    async (req) => {
+    async (req, reply) => {
       const event = await s.events.get(req.params.eventId);
-      // Every visit loads the event first: a sold-out demo left idle is put back on sale here.
-      if (s.config.DEMO_MODE) await maybeAutoReset(s, event.id).catch((err) => req.log.error({ err }, 'auto-reset failed'));
+      reply.header('cache-control', 'public, s-maxage=30');
       return event;
     },
   );
@@ -290,22 +288,10 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get(
     '/events/:eventId/stats',
     { schema: { tags: ['ops'], summary: 'Live onsale telemetry for the ops dashboard', params: EventParams } },
-    async (req) => {
-      const { eventId } = req.params;
-      const { seats } = await s.events.seats(eventId);
-      const [queue, sales, snap] = await Promise.all([
-        s.room.snapshot(eventId),
-        s.events.salesSummary(eventId),
-        s.seatMap.snapshot(eventId),
-      ]);
-      let held = 0;
-      for (const st of snap.states.values()) if (st === 'held') held++;
-      return {
-        queue,
-        sales: { ...sales, capacity: seats.length, held },
-        simulator: { activeBots: s.simulator.activeBots, enabled: s.config.DEMO_MODE },
-        generatedAt: Date.now(),
-      };
+    async (req, reply) => {
+      const stats = await s.stats.get(req.params.eventId);
+      reply.header('cache-control', 'public, s-maxage=1, stale-while-revalidate=2');
+      return stats;
     },
   );
 
