@@ -35,12 +35,29 @@ export function SeatsPage() {
     enabled: !!event,
     staleTime: Infinity,
   });
-  const { data: avail, refetch: refetchAvail } = useQuery({
-    queryKey: ['availability', event?.id, session?.sessionId],
-    queryFn: () => api.availability(event!.id, session?.sessionId),
+  const { data: availData, refetch: refetchStates } = useQuery({
+    queryKey: ['availability', event?.id],
+    queryFn: () => api.availability(event!.id),
     enabled: !!event,
     refetchInterval: 1500,
   });
+  // This buyer's own held seats need their access pass, so they come from the cart.
+  const {
+    data: cart,
+    error: cartError,
+    refetch: refetchCart,
+  } = useQuery({
+    queryKey: ['cart', event?.id, token],
+    queryFn: () => api.cart(event!.id, token!),
+    enabled: !!event && !!token,
+    refetchInterval: 1500,
+    retry: false,
+  });
+  const avail = useMemo(
+    () => (availData && cart ? { ...availData, mine: cart.seatIds, holdExpiresAt: cart.expiresAt } : undefined),
+    [availData, cart],
+  );
+  const refetchAvail = () => Promise.all([refetchStates(), refetchCart()]);
 
   const [selected, setSelected] = useState<string[]>([]);
   const [phase, setPhase] = useState<'pick' | 'pay'>('pick');
@@ -100,6 +117,11 @@ export function SeatsPage() {
     navigate('/', { replace: true });
   }, [event, navigate]);
 
+  // The shopping window ended while on this page.
+  useEffect(() => {
+    if (cartError instanceof ApiError && cartError.status === 401) onAuthLost();
+  }, [cartError, onAuthLost]);
+
   async function hold(seatIds: string[]) {
     if (!event || !token) return;
     setBusy(true);
@@ -147,6 +169,7 @@ export function SeatsPage() {
       const order = await api.checkout(event.id, token, idempotencyKey.current, seatIds, card);
       const seats = placed.filter((s) => order.seatIds.includes(s.id));
       queryClient.removeQueries({ queryKey: ['availability'] });
+      queryClient.removeQueries({ queryKey: ['cart'] });
       navigate('/confirmation', {
         state: { order, seats, layout: event.layout, eventName: event.name, venue: event.venue, startsAt: event.startsAt },
       });

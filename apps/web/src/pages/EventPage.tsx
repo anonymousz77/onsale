@@ -27,8 +27,8 @@ export function EventPage() {
     setJoinError(null);
     try {
       const existing = loadSession(event.id);
-      const res = await api.joinQueue(event.id, existing?.sessionId);
-      saveSession({ eventId: event.id, sessionId: res.sessionId });
+      const res = await api.joinQueue(event.id, existing?.queueToken);
+      saveSession({ eventId: event.id, queueToken: res.queueToken });
       navigate('/queue');
     } catch (err) {
       setJoinError(err instanceof ApiError ? err.message : 'Could not join the queue. Try again.');

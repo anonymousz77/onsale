@@ -33,8 +33,6 @@ export interface CatalogSeat {
 export interface Availability {
   /** one char per catalog seat: a = available, h = held, s = sold */
   states: string;
-  mine: string[];
-  holdExpiresAt: number | null;
   available: number;
   sold: number;
   generatedAt: number;
@@ -117,16 +115,20 @@ async function request<T>(path: string, init: RequestInit & { token?: string; id
 export const api = {
   event: (slug: string) => request<EventInfo>(`/events/${slug}`),
   catalog: (eventId: string) => request<{ seats: CatalogSeat[] }>(`/events/${eventId}/seats`),
-  availability: (eventId: string, session?: string) =>
-    request<Availability>(`/events/${eventId}/availability${session ? `?session=${encodeURIComponent(session)}` : ''}`),
+  availability: (eventId: string) => request<Availability>(`/events/${eventId}/availability`),
+  cart: (eventId: string, token: string) =>
+    request<{ seatIds: string[]; expiresAt: number | null }>(`/events/${eventId}/cart`, { token }),
   stats: (eventId: string) => request<Stats>(`/events/${eventId}/stats`),
 
-  joinQueue: (eventId: string, sessionId?: string) =>
-    request<{ sessionId: string } & QueueStatus>(`/events/${eventId}/queue`, {
+  /** Pass an earlier queue token to rejoin and keep your place. */
+  joinQueue: (eventId: string, queueToken?: string) =>
+    request<{ queueToken: string } & QueueStatus>(`/events/${eventId}/queue`, {
       method: 'POST',
-      body: JSON.stringify(sessionId ? { sessionId } : {}),
+      body: '{}',
+      token: queueToken,
     }),
-  queueStatus: (eventId: string, sessionId: string) => request<QueueStatus>(`/events/${eventId}/queue/${sessionId}`),
+  queueStatus: (eventId: string, queueToken: string) =>
+    request<QueueStatus>(`/events/${eventId}/queue/status`, { token: queueToken }),
   leave: (eventId: string, token: string) =>
     request<{ released: number }>(`/events/${eventId}/queue/leave`, { method: 'POST', body: '{}', token }),
 

@@ -10,6 +10,8 @@ import { resetEvent } from '../events/reset.js';
 import { maybeAutoReset } from '../events/autoReset.js';
 
 const EventParams = z.object({ eventId: z.uuid() });
+
+const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
 const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }).passthrough() });
 
 export async function registerRoutes(fastify: FastifyInstance, s: Services) {
@@ -96,19 +98,13 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
           'Polled by every shopper, so it is built from a 250ms shared snapshot and is ~1 byte per seat. ' +
           'Staleness is safe: holds are validated atomically.',
         params: EventParams,
-        querystring: z.object({ session: z.string().max(64).optional() }),
       },
     },
     async (req) => {
-      const { eventId } = req.params;
-      const [snap, cart] = await Promise.all([
-        s.seatMap.snapshot(eventId),
-        req.query.session ? s.holds.cart(eventId, req.query.session) : Promise.resolve({ seatIds: [], expiresAt: null }),
-      ]);
+      const snap = await s.seatMap.snapshot(req.params.eventId);
+      // The same for everyone. A buyer's own seats come from GET /cart with their access pass.
       return {
         states: snap.code,
-        mine: cart.seatIds,
-        holdExpiresAt: cart.expiresAt,
         available: snap.available,
         sold: snap.sold,
         generatedAt: snap.at,
@@ -124,33 +120,45 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
       schema: {
         tags: ['queue'],
-        summary: 'Join (or rejoin) the waiting room. Idempotent per session.',
+        summary:
+          'Join the waiting room. Returns a signed queue token for polling. Send an earlier queue token ' +
+          'as a Bearer token to rejoin and keep your place.',
         params: EventParams,
-        body: z.object({ sessionId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional() }).default({}),
+        body: z.object({}).passthrough().default({}),
       },
     },
     async (req) => {
       const { eventId } = req.params;
       await s.events.get(eventId); // 404 for unknown events
-      const sessionId = req.body.sessionId ?? WaitingRoom.newSessionId();
+      // The server always picks the session id. Rejoining reuses the one inside a valid token for this event.
+      const earlier = bearer(req.headers.authorization);
+      const prior = earlier ? await s.tokens.verifyQueue(earlier).catch(() => null) : null;
+      const sessionId = prior && prior.eventId === eventId ? prior.session : WaitingRoom.newSessionId();
       const result = await s.room.join(eventId, sessionId);
       if (result === 'joined') s.metrics.queueJoins.inc();
-      return { sessionId, ...(await s.room.status(eventId, sessionId)) };
+      const queueToken = await s.tokens.issueQueue({ session: sessionId, eventId });
+      return { queueToken, ...(await s.room.status(eventId, sessionId)) };
     },
   );
 
   app.get(
-    '/events/:eventId/queue/:sessionId',
+    '/events/:eventId/queue/status',
     {
       config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
       schema: {
         tags: ['queue'],
-        summary: 'Poll queue position. Returns an access pass once admitted.',
-        params: EventParams.extend({ sessionId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/) }),
+        summary: 'Poll queue position with the queue token as a Bearer token. Returns an access pass once admitted.',
+        security: [{ queueToken: [] }],
+        params: EventParams,
       },
     },
     async (req) => {
-      const { eventId, sessionId } = req.params;
+      const { eventId } = req.params;
+      const token = bearer(req.headers.authorization);
+      if (!token) throw new AppError(401, 'queue_token_required', 'Join the queue first.');
+      const claims = await s.tokens.verifyQueue(token);
+      if (claims.eventId !== eventId) throw new AppError(403, 'wrong_event', 'This queue token is for a different event.');
+      const sessionId = claims.session;
       const status = await s.room.status(eventId, sessionId);
       if (status.state !== 'admitted') {
         // Tell waiting buyers the truth as soon as every seat is sold, rather than letting them wait for nothing.
