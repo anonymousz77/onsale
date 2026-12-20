@@ -9,6 +9,10 @@
 //   k6:   k6 run -e API=http://localhost:4000 load/onsale-spike.js
 //
 // Afterwards, `npm run verify:sales -w @onsale/api` checks the database for oversells.
+//
+// LANDING=<n> adds n landing-page browsers alongside the buyers: each loads the event
+// page and polls /stats every 2 s for LANDING_SECONDS (default 90), the way an open
+// EventPage tab does while the onsale is running.
 
 import http from 'k6/http';
 import { check, sleep } from 'k6';
@@ -17,16 +21,29 @@ import { Counter, Trend } from 'k6/metrics';
 const API = __ENV.API || 'http://localhost:4000';
 const EVENT = __ENV.EVENT || 'midnight-signal-live';
 const BUYERS = Number(__ENV.BUYERS || 2000);
+const LANDING = Number(__ENV.LANDING || 0);
+const LANDING_SECONDS = Number(__ENV.LANDING_SECONDS || 90);
+
+const scenarios = {
+  onsale_spike: {
+    executor: 'per-vu-iterations',
+    vus: BUYERS,
+    iterations: 1,
+    maxDuration: '5m',
+  },
+};
+if (LANDING > 0) {
+  scenarios.landing = {
+    executor: 'per-vu-iterations',
+    exec: 'landing',
+    vus: LANDING,
+    iterations: 1,
+    maxDuration: '5m',
+  };
+}
 
 export const options = {
-  scenarios: {
-    onsale_spike: {
-      executor: 'per-vu-iterations',
-      vus: BUYERS,
-      iterations: 1,
-      maxDuration: '5m',
-    },
-  },
+  scenarios,
   thresholds: {
     // 409 (seat taken) and 402 (declined) are expected business outcomes, not failures.
     'http_req_failed{expected:no}': ['rate<0.01'],
@@ -36,6 +53,7 @@ export const options = {
     'http_req_duration{op:queue_status}': ['p(95)<250'],
     // Includes ~150ms of simulated payment-provider latency.
     'http_req_duration{op:checkout}': ['p(95)<800'],
+    ...(LANDING > 0 ? { 'http_req_duration{op:stats}': ['p(95)<250'], 'http_req_duration{op:event}': ['p(95)<250'] } : {}),
   },
 };
 
@@ -123,6 +141,21 @@ export default function ({ eventId, catalog }) {
     return;
   }
   leave(eventId, auth); // gave up after repeated conflicts
+}
+
+// A landing-page tab: loads the event, then polls the live sales counter every 2 s.
+export function landing() {
+  sleep(Math.random() ** 3 * 10); // same bursty arrival curve as buyers
+  const ev = http.get(`${API}/events/${EVENT}`, { tags: { op: 'event', expected: 'no' } });
+  check(ev, { 'event loaded': (r) => r.status === 200 });
+  const eventId = ev.json('id');
+  if (!eventId) return;
+  const until = Date.now() + LANDING_SECONDS * 1000;
+  while (Date.now() < until) {
+    const st = http.get(`${API}/events/${eventId}/stats`, { tags: { op: 'stats', expected: 'no' } });
+    check(st, { 'stats ok': (r) => r.status === 200 });
+    sleep(2);
+  }
 }
 
 // A real browser sends this on tab close / "leave"; it hands the slot to the next person in line.
