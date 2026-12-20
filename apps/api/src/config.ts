@@ -18,10 +18,12 @@ const EnvSchema = z.object({
     .default('redis://localhost:6379'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
 
-  /** HMAC secret for signing waiting-room access tokens. */
-  ACCESS_TOKEN_SECRET: z.string().min(32).default('dev-only-secret-change-me-0123456789abcdef'),
-  /** Shared secret for /admin endpoints (reset demo, etc.). Unset = admin disabled. */
+  /** HMAC secret for signing queue tokens and access passes. Required outside development and test. */
+  ACCESS_TOKEN_SECRET: z.string().min(32).optional(),
+  /** Shared secret for admin actions (reset the onsale at any time). Unset = admin disabled. */
   ADMIN_TOKEN: z.string().min(16).optional(),
+  /** When set, GET /metrics requires it as a Bearer token. */
+  METRICS_TOKEN: z.string().min(16).optional(),
 
   /** How many queued sessions are admitted per second. */
   ADMIT_RATE_PER_SEC: z.coerce.number().int().positive().default(25),
@@ -42,10 +44,13 @@ const EnvSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
-  /** Allow the public "simulate crowd" endpoint (demo deployments). */
-  ENABLE_SIMULATOR: z
+  /**
+   * Public demo behaviour: anyone may release simulated buyers, reset a sold-out onsale,
+   * and a sold-out onsale resets itself. Off by default; on only for the live demo.
+   */
+  DEMO_MODE: z
     .enum(['true', 'false'])
-    .default('true')
+    .default('false')
     .transform((v) => v === 'true'),
   /** Per-IP rate limiting. Disable only for load tests where all traffic comes from one machine. */
   RATE_LIMIT_ENABLED: z
@@ -89,7 +94,9 @@ const EnvSchema = z.object({
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
 });
 
-export type Config = z.infer<typeof EnvSchema>;
+const DEV_ONLY_SECRET = 'dev-only-secret-change-me-0123456789abcdef';
+
+export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET'> & { ACCESS_TOKEN_SECRET: string };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = EnvSchema.safeParse(env);
@@ -97,10 +104,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
-  const cfg = parsed.data;
+  const parsedCfg = parsed.data;
+  const localOnly = parsedCfg.NODE_ENV === 'development' || parsedCfg.NODE_ENV === 'test';
+  if (!parsedCfg.ACCESS_TOKEN_SECRET && !localOnly) {
+    throw new Error('ACCESS_TOKEN_SECRET must be set (at least 32 characters) outside development and test');
+  }
+  const cfg: Config = { ...parsedCfg, ACCESS_TOKEN_SECRET: parsedCfg.ACCESS_TOKEN_SECRET ?? DEV_ONLY_SECRET };
   if (!cfg.CLIENT_IP_HEADER && env.VERCEL === '1') cfg.CLIENT_IP_HEADER = 'x-real-ip';
-  if (cfg.NODE_ENV === 'production' && cfg.ACCESS_TOKEN_SECRET.startsWith('dev-only')) {
-    throw new Error('ACCESS_TOKEN_SECRET must be set in production');
+  if (!localOnly && cfg.ACCESS_TOKEN_SECRET === DEV_ONLY_SECRET) {
+    throw new Error('ACCESS_TOKEN_SECRET must be set to a real secret outside development and test');
   }
   if (cfg.PAYMENT_PROVIDER === 'stripe' && !cfg.STRIPE_SECRET_KEY) {
     throw new Error('STRIPE_SECRET_KEY is required when PAYMENT_PROVIDER=stripe');

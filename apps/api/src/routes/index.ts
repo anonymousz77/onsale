@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -12,6 +13,13 @@ import { maybeAutoReset } from '../events/autoReset.js';
 const EventParams = z.object({ eventId: z.uuid() });
 
 const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+
+/** Constant-time comparison, so response timing can't reveal how much of a secret matched. */
+function bearerMatches(header: string | undefined, secret: string): boolean {
+  const given = createHash('sha256').update(bearer(header) ?? '').digest();
+  const expected = createHash('sha256').update(secret).digest();
+  return timingSafeEqual(given, expected);
+}
 const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }).passthrough() });
 
 export async function registerRoutes(fastify: FastifyInstance, s: Services) {
@@ -33,7 +41,10 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get('/readyz', { schema: { hide: true } }, readiness);
   app.get('/health', { schema: { hide: true } }, readiness);
 
-  app.get('/metrics', { schema: { hide: true }, config: { rateLimit: false } }, async (_req, reply) => {
+  app.get('/metrics', { schema: { hide: true }, config: { rateLimit: false } }, async (req, reply) => {
+    if (s.config.METRICS_TOKEN && !bearerMatches(req.headers.authorization, s.config.METRICS_TOKEN)) {
+      throw new AppError(401, 'metrics_token_required', 'A valid metrics token is required.');
+    }
     reply.header('content-type', s.metrics.registry.contentType);
     return s.metrics.registry.metrics();
   });
@@ -50,7 +61,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     async (req) => {
       const event = await s.events.get(req.params.eventId);
       // Every visit loads the event first: a sold-out demo left idle is put back on sale here.
-      await maybeAutoReset(s, event.id).catch((err) => req.log.error({ err }, 'auto-reset failed'));
+      if (s.config.DEMO_MODE) await maybeAutoReset(s, event.id).catch((err) => req.log.error({ err }, 'auto-reset failed'));
       return event;
     },
   );
@@ -290,7 +301,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       return {
         queue,
         sales: { ...sales, capacity: seats.length, held },
-        simulator: { activeBots: s.simulator.activeBots, enabled: s.config.ENABLE_SIMULATOR },
+        simulator: { activeBots: s.simulator.activeBots, enabled: s.config.DEMO_MODE },
         generatedAt: Date.now(),
       };
     },
@@ -308,7 +319,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       },
     },
     async (req) => {
-      if (!s.config.ENABLE_SIMULATOR) throw new AppError(403, 'simulator_disabled', 'The simulator is disabled here.');
+      if (!s.config.DEMO_MODE) throw new AppError(403, 'simulator_disabled', 'The simulator is only available in the demo.');
       await s.events.get(req.params.eventId);
       const spawned = await s.simulator.spawn(req.params.eventId, req.body.bots);
       if (spawned === 0) throw new AppError(409, 'sold_out', 'This onsale is sold out. Reset it to release a new crowd.');
@@ -322,14 +333,15 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
       schema: {
         tags: ['ops'],
-        summary: 'Reset the demo onsale. Admin token required unless the event is ≥ 90% sold.',
+        summary: 'Reset the onsale. Admin token required, except in the demo once the event is ≥ 90% sold.',
         params: EventParams,
       },
     },
     async (req) => {
       const { eventId } = req.params;
-      const isAdmin = !!s.config.ADMIN_TOKEN && req.headers.authorization === `Bearer ${s.config.ADMIN_TOKEN}`;
+      const isAdmin = !!s.config.ADMIN_TOKEN && bearerMatches(req.headers.authorization, s.config.ADMIN_TOKEN);
       if (!isAdmin) {
+        if (!s.config.DEMO_MODE) throw new AppError(403, 'reset_not_allowed', 'Resetting needs an admin token.');
         const { seats } = await s.events.seats(eventId);
         const { ticketsSold } = await s.events.salesSummary(eventId);
         if (ticketsSold < seats.length * 0.9) {
