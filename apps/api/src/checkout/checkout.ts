@@ -35,7 +35,7 @@ export interface CheckoutDeps {
  *  1. Claim the idempotency key           → retries can never double-charge
  *  2. Verify + extend the Redis holds      → fast rejection, holds can't lapse mid-payment
  *  3. INSERT order + order_seats (pending) and link the idempotency key, in one transaction
- *                                          → UNIQUE(event_id, seat_id) is the hard no-oversell guarantee
+ *                                          → UNIQUE(seat_id) is the hard no-oversell guarantee
  *  4. Charge, keyed by order id            → provider-side idempotency as well
  *  5. Mark paid / failed, settle Redis     → seats become sold, or return to the buyer's cart
  *
