@@ -5,7 +5,7 @@ import { reconcilePending } from '../src/checkout/reconciler.js';
 import { IdempotencyStore } from '../src/checkout/idempotency.js';
 import { startMaintenance } from '../src/maintenance.js';
 import type Stripe from 'stripe';
-import { StripePaymentProvider, type ChargeRequest, type ChargeResult, type PaymentProvider } from '../src/payments/provider.js';
+import { StripePaymentProvider, type ChargeResult, type PaymentProvider, type PaymentRecord } from '../src/payments/provider.js';
 import { admitDirectly, firstSeats, reset, setup, type TestContext } from './helpers.js';
 
 /** A provider we can make crash mid-charge, to exercise the reconciler. */
@@ -13,25 +13,28 @@ class ControllablePayments implements PaymentProvider {
   readonly name = 'controllable';
   failNext = false;
   readonly charged = new Map<string, ChargeResult>();
-  async charge(req: ChargeRequest): Promise<ChargeResult> {
-    const prior = this.charged.get(req.orderId);
+  async create(p: PaymentRecord) {
+    return { reference: `pi_${p.orderId}` };
+  }
+  async confirm(p: PaymentRecord & { providerRef: string }): Promise<ChargeResult> {
+    const prior = this.charged.get(p.orderId);
     if (prior) return prior;
     const result: ChargeResult =
-      req.paymentMethod === 'pm_card_chargeDeclined'
+      p.method === 'pm_card_chargeDeclined'
         ? { status: 'declined', reason: 'Your card was declined.' }
-        : { status: 'succeeded', reference: `pi_${req.orderId}` };
-    this.charged.set(req.orderId, result);
+        : { status: 'succeeded', reference: p.providerRef };
+    this.charged.set(p.orderId, result);
     if (this.failNext) {
       this.failNext = false;
       throw new Error('socket hang up'); // money moved, but we never heard back
     }
     return result;
   }
-  async lookup(orderId: string) {
-    return this.charged.get(orderId) ?? null;
+  async retrieve(p: PaymentRecord) {
+    return this.charged.get(p.orderId) ?? { status: 'unconfirmed' as const };
   }
-  async cancel(orderId: string): Promise<'canceled' | 'not_found'> {
-    return this.charged.has(orderId) ? 'canceled' : 'not_found';
+  async cancel(p: PaymentRecord): Promise<'canceled' | 'not_found'> {
+    return p.providerRef ? 'canceled' : 'not_found';
   }
 }
 
@@ -110,19 +113,24 @@ describe('checkout', () => {
     const seats = await firstSeats(ctx, 1);
     await admitDirectly(ctx, 'alice');
     await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
-    let failures = 0;
+    // The first connection after the charge (the one that would settle it) times out.
+    let connects = 0;
+    let failed = 0;
     const busyDb = Object.create(ctx.db) as typeof ctx.db;
-    busyDb.query = ((text: unknown, ...rest: unknown[]) => {
-      if (typeof text === 'string' && text.includes("SET status = 'paid'") && failures++ === 0) {
+    busyDb.query = ctx.db.query.bind(ctx.db) as typeof ctx.db.query; // only transactions go through connect below
+    busyDb.connect = (() => {
+      if (++connects === 2) {
+        failed++;
         return Promise.reject(new Error('timeout exceeded when trying to connect'));
       }
-      return (ctx.db.query as (...a: unknown[]) => unknown)(text, ...rest);
-    }) as typeof ctx.db.query;
+      return ctx.db.connect();
+    }) as typeof ctx.db.connect;
     const res = await checkout(
       { ...ctx.services, db: busyDb },
       { eventId: ctx.eventId, session: 'alice', idempotencyKey: randomUUID(), seatIds: seats, paymentMethod: 'pm_card_visa' },
     );
     expect(res.statusCode).toBe(201);
+    expect(failed).toBe(1);
     const { rows } = await ctx.db.query('SELECT status FROM orders');
     expect(rows).toEqual([{ status: 'paid' }]);
   });
@@ -272,17 +280,22 @@ describe('checkout', () => {
 
     it('stopping maintenance does not wait for a long reconcile run to finish every order', async () => {
       for (let i = 0; i < 3; i++) {
-        await ctx.db.query(
+        const { rows } = await ctx.db.query<{ id: string }>(
           `INSERT INTO orders (event_id, session_id, subtotal_cents, fees_cents, total_cents, created_at)
-           VALUES ($1, $2, 0, 0, 0, now() - interval '5 minutes')`,
+           VALUES ($1, $2, 0, 0, 0, now() - interval '5 minutes') RETURNING id`,
           [ctx.eventId, `slow_${i}`],
+        );
+        await ctx.db.query(
+          `INSERT INTO payments (order_id, provider, provider_ref, method, status, amount_cents) VALUES ($1, 'slow', $2, 'pm', 'confirming', 0)`,
+          [rows[0]!.id, `pi_slow_${i}`],
         );
       }
       let lookups = 0;
       const slow: PaymentProvider = {
         name: 'slow',
-        charge: () => Promise.reject(new Error('not used')),
-        lookup: async () => {
+        create: () => Promise.reject(new Error('not used')),
+        confirm: () => Promise.reject(new Error('not used')),
+        retrieve: async () => {
           lookups++;
           await new Promise((r) => setTimeout(r, 1000)); // a slow provider API
           return null;
@@ -309,14 +322,18 @@ describe('stripe outcomes', () => {
     await admitDirectly(ctx, 'alice');
     await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
     const canceled: string[] = [];
-    const intent = { id: 'pi_processing_1', status: 'processing', metadata: {} as Record<string, string> };
+    const intent = { id: 'pi_processing_1', status: 'requires_confirmation', metadata: {} as Record<string, string> };
     const client = {
       paymentIntents: {
         create: async (params: { metadata: Record<string, string> }) => {
           intent.metadata = params.metadata;
           return intent;
         },
-        search: async () => ({ data: [intent] }),
+        confirm: async () => {
+          intent.status = 'processing';
+          return intent;
+        },
+        retrieve: async () => intent,
         cancel: async (id: string) => {
           canceled.push(id);
           intent.status = 'canceled';
