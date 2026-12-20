@@ -18,6 +18,10 @@ export const keys = {
   soldLoaded: (e: string) => `sold:{${e}}:loaded`,
   maintenanceLock: () => 'lock:maintenance',
   purgeGate: () => 'maint:purge',
+  /** Set when traffic last kicked off maintenance; at most one trigger per 30 s across instances. */
+  maintenanceTrigger: () => 'maint:trigger',
+  simulatorCooldown: () => 'sim:{gate}:cooldown',
+  simulatorRuns: (day: string) => `sim:{gate}:runs:${day}`,
 };
 
 /**

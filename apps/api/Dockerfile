@@ -18,4 +18,5 @@ COPY --from=build /repo/apps/api/package.json ./
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=10s --timeout=3s CMD wget -qO- http://localhost:4000/livez || exit 1
-CMD ["node", "dist/server.js"]
+# Release step (migrate, seed) on start, then the server. The server itself never migrates.
+CMD ["sh", "-c", "node dist/release.js && exec node dist/server.js"]

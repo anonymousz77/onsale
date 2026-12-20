@@ -2,10 +2,18 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import type { Db } from './pool.js';
+import { StartupError } from './preflight.js';
 
 const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../migrations');
 
 const LOCK_ID = 727001;
+
+/**
+ * The newest migration this code needs. A test keeps it equal to the newest file in
+ * migrations/, so the running code never has to read that directory (serverless bundles
+ * don't ship it).
+ */
+export const SCHEMA_VERSION = '001_init.sql';
 const LOCK_WAIT_MS = 10 * 60_000;
 
 /**
@@ -51,6 +59,25 @@ export async function migrate(db: Db, log: (msg: string) => void = console.log):
   } finally {
     await client.query('SELECT pg_advisory_unlock($1)', [LOCK_ID]).catch(() => undefined);
     client.release();
+  }
+}
+
+/**
+ * Boot check: refuse to serve on a database that hasn't been migrated to this code's
+ * schema. Migrations run in the release step, never at boot.
+ */
+export async function assertSchemaCurrent(db: Db): Promise<void> {
+  const current = await db
+    .query<{ current: boolean }>('SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1) AS current', [SCHEMA_VERSION])
+    .then((r) => r.rows[0]?.current === true)
+    .catch((err: { code?: string }) => {
+      if (err.code === '42P01') return false; // never migrated: no schema_migrations table
+      throw err;
+    });
+  if (!current) {
+    throw new StartupError(
+      `The database schema is behind this code (needs ${SCHEMA_VERSION}). Run the release step first: npm run release`,
+    );
   }
 }
 

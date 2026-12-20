@@ -21,7 +21,7 @@ export class StatsCache {
 
   constructor(
     private readonly s: {
-      config: Pick<Config, 'DEMO_MODE'>;
+      config: Pick<Config, 'DEMO_MODE' | 'SIMULATOR_MAX_BOTS'>;
       events: EventsRepo;
       room: WaitingRoom;
       seatMap: SeatMapCache;
@@ -57,7 +57,11 @@ export class StatsCache {
     const stats = {
       queue,
       sales: { ...sales, capacity: seats.length, held },
-      simulator: { activeBots: this.s.simulator.activeBots, enabled: this.s.config.DEMO_MODE },
+      simulator: {
+        activeBots: this.s.simulator.activeBots,
+        enabled: this.s.config.DEMO_MODE,
+        maxBots: this.s.config.SIMULATOR_MAX_BOTS,
+      },
       generatedAt: Date.now(),
     };
     setBounded(this.snapshots, eventId, { stats, at: Date.now() }, MAX_CACHED_EVENTS);

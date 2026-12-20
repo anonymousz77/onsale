@@ -55,6 +55,32 @@ export async function runMaintenance(
   return outcome.ran ? outcome.result : { ran: false };
 }
 
+/** Traffic starts maintenance at most this often, per instance and across instances. */
+const TRIGGER_EVERY_MS = 30_000;
+
+/**
+ * Returns a function for busy routes to call after responding. It costs nothing most of
+ * the time: an in-process check skips the Redis gate (SET NX PX) unless this instance
+ * hasn't tried for 30 s, and only the instance that wins the gate runs maintenance, in the
+ * background (waitUntil on Vercel) so the response is never delayed.
+ */
+export function createMaintenanceTrigger(
+  s: Parameters<typeof runMaintenance>[0] & Pick<Services, 'background'>,
+): () => void {
+  let nextTryAt = 0;
+  return () => {
+    const now = Date.now();
+    if (now < nextTryAt) return;
+    nextTryAt = now + TRIGGER_EVERY_MS;
+    s.background(
+      (async () => {
+        const won = await s.redis.set(keys.maintenanceTrigger(), '1', 'PX', TRIGGER_EVERY_MS, 'NX');
+        if (won === 'OK') await runMaintenance(s);
+      })(),
+    );
+  };
+}
+
 interface MaintenanceLog {
   info: (obj: object, msg: string) => void;
   error: (obj: object, msg: string) => void;

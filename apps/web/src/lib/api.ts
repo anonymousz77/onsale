@@ -56,7 +56,7 @@ export interface Stats {
     capacity: number;
     held: number;
   };
-  simulator: { activeBots: number; enabled: boolean };
+  simulator: { activeBots: number; enabled: boolean; maxBots: number };
   generatedAt: number;
 }
 

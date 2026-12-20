@@ -1,0 +1,34 @@
+name: Maintenance
+
+# Serverless deployments have no background timer. This settles stuck orders, purges old
+# idempotency keys and resets a sold-out demo even when nobody visits, and its regular
+# database query keeps the free Supabase project from pausing.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: maintenance
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the maintenance endpoint
+        env:
+          API_URL: ${{ vars.API_URL }}
+          MAINTENANCE_TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$MAINTENANCE_TOKEN" ]; then
+            echo "::notice::API_URL or MAINTENANCE_TOKEN is not set; nothing to do."
+            exit 0
+          fi
+          curl -fsS --retry 3 --retry-all-errors --max-time 120 -X POST \
+            -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
+            "$API_URL/internal/maintenance"
+          echo

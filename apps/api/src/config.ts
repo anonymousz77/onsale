@@ -24,6 +24,25 @@ const EnvSchema = z.object({
   ADMIN_TOKEN: z.string().min(16).optional(),
   /** When set, GET /metrics requires it as a Bearer token. */
   METRICS_TOKEN: z.string().min(16).optional(),
+  /** Bearer token for POST /internal/maintenance (the scheduled GitHub Action). Unset = endpoint refuses everyone. */
+  MAINTENANCE_TOKEN: z.string().min(16).optional(),
+
+  // Settings whose defaults depend on the platform (see platformDefaults below).
+  /** Postgres connections per process. */
+  PG_POOL_MAX: z.coerce.number().int().positive().optional(),
+  /**
+   * 'transaction' when DATABASE_URL goes through a transaction-mode pooler (Supabase on
+   * Vercel): no per-session SET, timeouts come from the database role instead.
+   */
+  DATABASE_POOLER: z.enum(['none', 'transaction']).optional(),
+  /** Background maintenance timer for long-running servers. 0 = off (serverless uses triggers). */
+  MAINTENANCE_INTERVAL_MS: z.coerce.number().int().nonnegative().optional(),
+  /** Most simulated buyers one /simulate call may release. */
+  SIMULATOR_MAX_BOTS: z.coerce.number().int().positive().optional(),
+  /** Minimum seconds between simulator runs across all instances. 0 = no cooldown. */
+  SIMULATOR_COOLDOWN_SEC: z.coerce.number().int().nonnegative().optional(),
+  /** Most simulator runs per UTC day across all instances. 0 = unlimited. */
+  SIMULATOR_RUNS_PER_DAY: z.coerce.number().int().nonnegative().optional(),
 
   /** How many queued sessions are admitted per second. */
   ADMIT_RATE_PER_SEC: z.coerce.number().int().positive().default(25),
@@ -91,7 +110,29 @@ const EnvSchema = z.object({
 
 const DEV_ONLY_SECRET = 'dev-only-secret-change-me-0123456789abcdef';
 
-export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET'> & { ACCESS_TOKEN_SECRET: string };
+type PlatformDefaults = {
+  PG_POOL_MAX: number;
+  DATABASE_POOLER: 'none' | 'transaction';
+  MAINTENANCE_INTERVAL_MS: number;
+  SIMULATOR_MAX_BOTS: number;
+  SIMULATOR_COOLDOWN_SEC: number;
+  SIMULATOR_RUNS_PER_DAY: number;
+};
+
+/**
+ * On Vercel each function instance is small and short-lived, the database is reached
+ * through Supabase's transaction pooler, and Redis is Upstash's free tier (500K commands
+ * a month; a 300-buyer simulator run costs about 11.5K). Elsewhere: one long-running server.
+ */
+function platformDefaults(onVercel: boolean): PlatformDefaults {
+  return onVercel
+    ? { PG_POOL_MAX: 3, DATABASE_POOLER: 'transaction', MAINTENANCE_INTERVAL_MS: 0, SIMULATOR_MAX_BOTS: 300, SIMULATOR_COOLDOWN_SEC: 300, SIMULATOR_RUNS_PER_DAY: 1 }
+    : { PG_POOL_MAX: 10, DATABASE_POOLER: 'none', MAINTENANCE_INTERVAL_MS: 30_000, SIMULATOR_MAX_BOTS: 2000, SIMULATOR_COOLDOWN_SEC: 0, SIMULATOR_RUNS_PER_DAY: 0 };
+}
+
+export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET' | keyof PlatformDefaults> & {
+  ACCESS_TOKEN_SECRET: string;
+} & PlatformDefaults;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = EnvSchema.safeParse(env);
@@ -104,7 +145,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!parsedCfg.ACCESS_TOKEN_SECRET && !localOnly) {
     throw new Error('ACCESS_TOKEN_SECRET must be set (at least 32 characters) outside development and test');
   }
-  const cfg: Config = { ...parsedCfg, ACCESS_TOKEN_SECRET: parsedCfg.ACCESS_TOKEN_SECRET ?? DEV_ONLY_SECRET };
+  const defaults = platformDefaults(env.VERCEL === '1');
+  const cfg: Config = {
+    ...parsedCfg,
+    ACCESS_TOKEN_SECRET: parsedCfg.ACCESS_TOKEN_SECRET ?? DEV_ONLY_SECRET,
+    PG_POOL_MAX: parsedCfg.PG_POOL_MAX ?? defaults.PG_POOL_MAX,
+    DATABASE_POOLER: parsedCfg.DATABASE_POOLER ?? defaults.DATABASE_POOLER,
+    MAINTENANCE_INTERVAL_MS: parsedCfg.MAINTENANCE_INTERVAL_MS ?? defaults.MAINTENANCE_INTERVAL_MS,
+    SIMULATOR_MAX_BOTS: parsedCfg.SIMULATOR_MAX_BOTS ?? defaults.SIMULATOR_MAX_BOTS,
+    SIMULATOR_COOLDOWN_SEC: parsedCfg.SIMULATOR_COOLDOWN_SEC ?? defaults.SIMULATOR_COOLDOWN_SEC,
+    SIMULATOR_RUNS_PER_DAY: parsedCfg.SIMULATOR_RUNS_PER_DAY ?? defaults.SIMULATOR_RUNS_PER_DAY,
+  };
   if (!cfg.CLIENT_IP_HEADER && env.VERCEL === '1') cfg.CLIENT_IP_HEADER = 'x-real-ip';
   if (!localOnly && cfg.ACCESS_TOKEN_SECRET === DEV_ONLY_SECRET) {
     throw new Error('ACCESS_TOKEN_SECRET must be set to a real secret outside development and test');
