@@ -9,6 +9,8 @@ import { allInPrice } from '../checkout/pricing.js';
 import { checkout } from '../checkout/checkout.js';
 import { resetEvent } from '../events/reset.js';
 import { maybeAutoReset } from '../events/autoReset.js';
+import { MAX_CACHED_EVENTS } from '../events/eventsRepo.js';
+import { setBounded } from '../lib/bounded.js';
 
 const EventParams = z.object({ eventId: z.uuid() });
 
@@ -91,7 +93,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
             priceCents: allInPrice(seat.priceCents),
           })),
         });
-        catalogCache.set(eventId, body);
+        setBounded(catalogCache, eventId, body, MAX_CACHED_EVENTS);
       }
       reply.header('cache-control', 'public, max-age=300').type('application/json');
       return body;

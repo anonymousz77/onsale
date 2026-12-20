@@ -2,6 +2,13 @@ import type { Db } from '../db/pool.js';
 import type { SeatHolds } from '../holds/seatHolds.js';
 import type { SectionLayout } from '../db/seed.js';
 import { AppError } from '../lib/errors.js';
+import { setBounded } from '../lib/bounded.js';
+
+/** How long an event lookup is served from memory. */
+const EVENT_TTL_MS = 60_000;
+/** Upper bound on cached events per process, so caches can't grow without limit. */
+export const MAX_CACHED_EVENTS = 200;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface EventRecord {
   id: string;
@@ -28,6 +35,8 @@ export interface SeatRecord {
  */
 export class EventsRepo {
   private readonly seatCache = new Map<string, { seats: SeatRecord[]; byId: Map<string, SeatRecord> }>();
+  /** Keyed by both id and slug. Only events that exist are cached. */
+  private readonly eventCache = new Map<string, { event: EventRecord; at: number }>();
   private openEvents: { ids: string[]; fetchedAt: number } = { ids: [], fetchedAt: 0 };
 
   constructor(
@@ -35,15 +44,23 @@ export class EventsRepo {
     private readonly holds: SeatHolds,
   ) {}
 
+  /** Number of events whose seat catalog is cached in this process. */
+  cacheSize(): number {
+    return this.seatCache.size;
+  }
+
+  /** The event, from a 60 s in-process cache. Unknown events throw 404 and are never cached. */
   async get(idOrSlug: string): Promise<EventRecord> {
-    const isUuid = /^[0-9a-f-]{36}$/i.test(idOrSlug);
+    const hit = this.eventCache.get(idOrSlug);
+    if (hit && Date.now() - hit.at < EVENT_TTL_MS) return hit.event;
+    const isUuid = UUID.test(idOrSlug);
     const { rows } = await this.db.query(
       `SELECT id, slug, name, venue, starts_at, onsale_at, layout FROM events WHERE ${isUuid ? 'id' : 'slug'} = $1`,
       [idOrSlug],
     );
     const r = rows[0];
     if (!r) throw new AppError(404, 'event_not_found', 'Event not found');
-    return {
+    const event: EventRecord = {
       id: r.id,
       slug: r.slug,
       name: r.name,
@@ -52,11 +69,17 @@ export class EventsRepo {
       onsaleAt: r.onsale_at.toISOString(),
       layout: r.layout,
     };
+    const entry = { event, at: Date.now() };
+    setBounded(this.eventCache, event.id, entry, MAX_CACHED_EVENTS * 2);
+    setBounded(this.eventCache, event.slug, entry, MAX_CACHED_EVENTS * 2);
+    return event;
   }
 
+  /** The seat catalog. Throws 404 for unknown events before anything is cached or written. */
   async seats(eventId: string) {
     let cached = this.seatCache.get(eventId);
     if (!cached) {
+      await this.get(eventId);
       const { rows } = await this.db.query(
         `SELECT id, section, row_label, seat_number, price_cents FROM seats WHERE event_id = $1
          ORDER BY section, row_label, seat_number`,
@@ -70,7 +93,7 @@ export class EventsRepo {
         priceCents: r.price_cents,
       }));
       cached = { seats, byId: new Map(seats.map((s) => [s.id, s])) };
-      this.seatCache.set(eventId, cached);
+      setBounded(this.seatCache, eventId, cached, MAX_CACHED_EVENTS);
     }
     await this.ensureSoldLoaded(eventId);
     return cached;
@@ -84,7 +107,7 @@ export class EventsRepo {
        WHERE os.event_id = $1 AND o.status = 'paid'`,
       [eventId],
     );
-    await this.holds.loadSold(eventId, rows.map((r) => r.seat_id));
+    await this.holds.loadSold(eventId, rows.map((r) => r.seat_id), { replace: force });
   }
 
   async listOpenEvents(): Promise<string[]> {

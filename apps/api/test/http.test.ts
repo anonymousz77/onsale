@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { createRedis } from '../src/lib/redis.js';
+import { createRedis, keys } from '../src/lib/redis.js';
 import { loadConfig } from '../src/config.js';
 import { reset, setup, type TestContext } from './helpers.js';
 
@@ -32,6 +32,33 @@ async function enterStore(): Promise<{ queueToken: string; token: string }> {
 }
 
 describe('HTTP API', () => {
+  it('the sold-set loaded flag expires, and reloading never drops a seat already marked sold', async () => {
+    const { seats } = await ctx.services.events.seats(ctx.eventId);
+    const ttl = await ctx.redis.ttl(keys.soldLoaded(ctx.eventId));
+    expect(ttl).toBeGreaterThan(0);
+    // A sale landing between the Postgres read and the reload must survive it.
+    await ctx.redis.sadd(keys.sold(ctx.eventId), seats[0]!.id);
+    await ctx.redis.del(keys.soldLoaded(ctx.eventId));
+    await ctx.services.events.ensureSoldLoaded(ctx.eventId);
+    expect(await ctx.redis.sismember(keys.sold(ctx.eventId), seats[0]!.id)).toBe(1);
+    expect(await ctx.redis.ttl(keys.sold(ctx.eventId))).toBeGreaterThan(0);
+  });
+
+  it('unknown events get 404 and leave nothing behind in the caches or Redis', async () => {
+    const redisKeysBefore = await ctx.redis.dbsize();
+    const cachedBefore = ctx.services.events.cacheSize() + ctx.services.seatMap.cacheSize();
+    for (let i = 0; i < 10; i++) {
+      const id = randomUUID();
+      for (const path of ['', '/seats', '/availability', '/stats']) {
+        const res = await app.inject({ url: `/events/${id}${path}` });
+        expect(res.statusCode, `GET /events/<random>${path}`).toBe(404);
+      }
+      expect((await app.inject({ method: 'POST', url: `/events/${id}/queue`, payload: {} })).statusCode).toBe(404);
+    }
+    expect(ctx.services.events.cacheSize() + ctx.services.seatMap.cacheSize()).toBe(cachedBefore);
+    expect(await ctx.redis.dbsize()).toBe(redisKeysBefore);
+  });
+
   it('demo-only endpoints are off unless DEMO_MODE is on: /simulate returns 403 by default', async () => {
     const defaults = loadConfig({ NODE_ENV: 'test' });
     const plain = await buildApp({ ...ctx.services, config: { ...ctx.config, ...pickDemoFlags(defaults) } });
