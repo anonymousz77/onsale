@@ -11,3 +11,9 @@ load/results/*.json
 # Build caches and local Redis snapshots
 *.tsbuildinfo
 dump.rdb
+
+# Vercel CLI project links
+.vercel
+
+.vercel
+.env*

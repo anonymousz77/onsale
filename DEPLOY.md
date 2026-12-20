@@ -1,65 +1,100 @@
-# Deploying the demo on free tiers
+# Deploying
 
-Everything below uses free plans. No credit card is needed for Neon, Upstash, Vercel or
-Netlify; check Render's current terms when you sign up.
+The live demo runs entirely on free plans:
 
-| Piece | Service |
-| --- | --- |
-| Postgres | [Neon](https://neon.tech) |
-| Redis | [Upstash](https://upstash.com) |
-| API | [Render](https://render.com) web service (Docker) |
-| Web | [Vercel](https://vercel.com) or [Netlify](https://netlify.com) |
+| Piece | Service | Notes |
+| --- | --- | --- |
+| API | Vercel Function (Fastify, Fluid compute) | project `onsale-api`, root `apps/api` |
+| Web | Vercel static site (Vite) | project `onsale-web`, root `apps/web` |
+| Postgres | Neon, through the Vercel Marketplace | free plan, `iad1` |
+| Redis | Upstash, through the Vercel Marketplace | free plan, `iad1` |
+| Maintenance schedule | GitHub Actions | `.github/workflows/maintenance.yml` |
 
-## 1. Postgres on Neon
+Live: web at <https://onsale-live.vercel.app>, API at <https://onsale-api.vercel.app>
+(docs at `/docs`).
 
-1. Create a project, then copy the **direct** connection string: turn *Connection
-   pooling* off, so the host has no `-pooler`. It ends with `?sslmode=require`.
-   Migrations take a session-level advisory lock, which a transaction-mode pooler
-   can't hold across statements; a single small API instance doesn't need pooling.
-2. Nothing else: the API runs its migrations and seeds the demo event on start.
+## How a deploy works
 
-## 2. Redis on Upstash
+1. Vercel installs the workspace and runs the API's build command, `npm run release`
+   (`apps/api/vercel.json`). The release step migrates the database, sets the
+   statement and idle-in-transaction timeouts on the database role, and seeds the demo
+   event. Migrations use `DATABASE_URL_UNPOOLED` (a direct connection), because they take
+   a session advisory lock.
+2. Vercel bundles `apps/api/src/server.ts` as one function. At boot it checks that the
+   schema is at `SCHEMA_VERSION` and refuses to serve if it isn't. It never migrates.
+3. At runtime the API uses the pooled `DATABASE_URL` with a pool of 3 connections. Behind
+   a transaction pooler it runs no per-session `SET`, which is why the release step puts
+   the timeouts on the role. Verified on Neon's pooler: the role's timeouts apply, while
+   timeouts passed as startup parameters are silently ignored.
 
-1. Create a Redis database in the region closest to your Render region.
-2. Copy only the `rediss://default:…@….upstash.io:6379` URL. Upstash also shows a
-   `redis-cli --tls -u …` command; paste just the URL, with `rediss://` (TLS).
+See [ADR 6](docs/adr/0006-serverless-maintenance.md) for how maintenance and the crowd
+simulator work without a long-running process.
 
-## 3. API on Render
+## Setting it up from scratch
 
-1. **New → Blueprint**, pick this repository. Render reads `render.yaml`.
-2. Fill in the prompted values:
-   - `DATABASE_URL`: the Neon URL
-   - `REDIS_URL`: the Upstash URL
-   - `CORS_ORIGIN`: your web URL from step 4 (you can come back and set it after)
-3. Deploy, then open `https://<your-api>.onrender.com/health`. Expect
-   `{"ok":true,"db":true,"redis":true}`. API docs are at `/docs`.
+1. **Projects.** Create two Vercel projects from this repository: `onsale-api` with root
+   directory `apps/api` (framework preset Fastify) and `onsale-web` with root directory
+   `apps/web` (preset Vite). Use Node 22.
+2. **Storage.** In the Vercel Marketplace, add Neon (free plan) and Upstash for Redis
+   (free plan), both in `iad1`, and connect them to `onsale-api`. Neon provides
+   `DATABASE_URL` and `DATABASE_URL_UNPOOLED`. Upstash provides the Redis URL; set
+   `REDIS_URL` to its `rediss://` URL if the integration uses another name.
+3. **API environment variables** (Production and Preview):
 
-Free Render services sleep after a period without traffic, so the first request after a
-while takes up to a minute. The web app shows a "waking up" message while that happens.
+   | Variable | Value |
+   | --- | --- |
+   | `ACCESS_TOKEN_SECRET` | random, 64 hex characters |
+   | `ADMIN_TOKEN` | random; resets the onsale at any time |
+   | `METRICS_TOKEN` | random; required to read `/metrics` |
+   | `MAINTENANCE_TOKEN` | random; same value as the GitHub secret below |
+   | `DEMO_MODE` | `true` for the public demo (simulator, visitor resets, auto-reset) |
+   | `CORS_ORIGIN` | the web URLs, comma-separated |
 
-## 4. Web on Vercel (or Netlify)
+   Generate secrets with `openssl rand -hex 32` and pipe them straight into
+   `vercel env add NAME production`, so they never appear in your terminal history.
 
-1. Vercel: import the repository and set the **root directory** to `apps/web`.
-   Netlify: import with no base directory; the root `netlify.toml` builds `apps/web`
-   and sets `VITE_API_URL` (edit it if your API URL differs).
-2. Framework preset: Vite. Build command `npm run build`, output `dist`.
-3. Environment variable `VITE_API_URL=https://<your-api>.onrender.com`.
-4. Deploy, then put the resulting URL into the API's `CORS_ORIGIN` and redeploy the API.
-
-`apps/web/vercel.json` and the root `netlify.toml` already handle client-side routing.
+   On Vercel (`VERCEL=1`) these default automatically: `PG_POOL_MAX=3`,
+   `DATABASE_POOLER=transaction`, `MAINTENANCE_INTERVAL_MS=0`, `CLIENT_IP_HEADER=x-real-ip`,
+   `RATE_LIMIT_STORE=memory` and the simulator caps below. Any of them can be overridden.
+4. **Web environment variable:** `VITE_API_URL=https://onsale-api.vercel.app`. The web
+   app's Content-Security-Policy (`apps/web/vercel.json`) allows only that API origin; change
+   both together.
+5. **GitHub secrets** for the maintenance workflow: `MAINTENANCE_URL`
+   (`https://onsale-api.vercel.app/internal/maintenance`) and `MAINTENANCE_TOKEN`.
+6. **Deploy** with `vercel deploy --prod` from the repository root, once linked to each
+   project. Then check `https://onsale-api.vercel.app/readyz`, which should return
+   `{"ok":true,"db":true,"redis":true}`.
 
 ## Staying inside the free limits
 
-- The admitter sleeps after 60 seconds without buyer traffic. Maintenance keeps running
-  every 30 s whether or not anyone is buying (about 9k Redis commands a day for its lock
-  and purge gate, plus one indexed Postgres query per run), because a charged order must
-  always be settled.
-- `RATE_LIMIT_STORE=memory` (set in `render.yaml`) avoids a Redis call per request.
-- A "Release 2,000 buyers" run costs roughly 20–30k Redis commands. Upstash's free tier
-  allows 500k a month, which is plenty for a portfolio demo.
-- `ADMIN_TOKEN` is generated by Render. Use it to reset the demo at any time:
-  `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<api>/events/<event-id>/reset`.
-  Visitors can reset it themselves once it is 90% sold.
+- **Upstash: 500K commands a month.** Upstash bills every `redis.call` inside a Lua
+  script. A 300-buyer simulator run costs about 11.5K commands, so the live simulator is
+  capped:
+  - 300 buyers a run (`SIMULATOR_MAX_BOTS`),
+  - one run per 5 minutes (`SIMULATOR_COOLDOWN_SEC`),
+  - one run per UTC day (`SIMULATOR_RUNS_PER_DAY`).
+
+  If the quota still runs out, Upstash refuses commands until the month resets. Nothing
+  is charged.
+- **Rate limiting stays out of Redis** on Vercel (`RATE_LIMIT_STORE=memory`). A shared
+  Redis limiter would bill several commands on every request.
+- **Redis is idle when the site is.** Admission happens only inside queue requests
+  ([ADR 5](docs/adr/0005-request-driven-admission.md)), so no background loop spends
+  commands.
+- **Maintenance:** busy routes start it at most once per 30 s, and the scheduled workflow
+  calls it hourly (`17 * * * *`). That keeps private-repo Actions usage far below the free
+  2,000 minutes.
+- **Neon** suspends compute after a few idle minutes. The first request after that waits
+  for a cold start of about a second.
+- **Vercel Hobby:** functions run for at most 300 s. A simulator run stops itself at
+  120 s.
+
+## Running it yourself
+
+`docker compose up` runs Postgres, Redis and the API. The image runs `node
+dist/release.js` and then the server. Any host works the same way: run the release step
+once per deploy, then start `node dist/server.js`. Long-running servers keep a 30-second
+maintenance timer, and the simulator is uncapped unless you set the caps.
 
 ## Optional: Stripe test mode
 

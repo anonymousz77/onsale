@@ -72,7 +72,8 @@ const EnvSchema = z.object({
     .default('true')
     .transform((v) => v === 'true'),
   /** 'redis' shares limits across instances; 'memory' saves Redis commands on single-instance free-tier deploys. */
-  RATE_LIMIT_STORE: z.enum(['redis', 'memory']).default('redis'),
+  /** 'redis' shares counts across instances; 'memory' (the Vercel default) costs no Redis commands. */
+  RATE_LIMIT_STORE: z.enum(['redis', 'memory']).optional(),
   /** Requests per client per minute. */
   RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(300),
   /**
@@ -117,6 +118,7 @@ type PlatformDefaults = {
   SIMULATOR_MAX_BOTS: number;
   SIMULATOR_COOLDOWN_SEC: number;
   SIMULATOR_RUNS_PER_DAY: number;
+  RATE_LIMIT_STORE: 'redis' | 'memory';
 };
 
 /**
@@ -126,8 +128,25 @@ type PlatformDefaults = {
  */
 function platformDefaults(onVercel: boolean): PlatformDefaults {
   return onVercel
-    ? { PG_POOL_MAX: 3, DATABASE_POOLER: 'transaction', MAINTENANCE_INTERVAL_MS: 0, SIMULATOR_MAX_BOTS: 300, SIMULATOR_COOLDOWN_SEC: 300, SIMULATOR_RUNS_PER_DAY: 1 }
-    : { PG_POOL_MAX: 10, DATABASE_POOLER: 'none', MAINTENANCE_INTERVAL_MS: 30_000, SIMULATOR_MAX_BOTS: 2000, SIMULATOR_COOLDOWN_SEC: 0, SIMULATOR_RUNS_PER_DAY: 0 };
+    ? {
+        PG_POOL_MAX: 3,
+        DATABASE_POOLER: 'transaction',
+        MAINTENANCE_INTERVAL_MS: 0,
+        SIMULATOR_MAX_BOTS: 300,
+        SIMULATOR_COOLDOWN_SEC: 300,
+        SIMULATOR_RUNS_PER_DAY: 1,
+        // A Redis-backed limiter bills several commands on every request.
+        RATE_LIMIT_STORE: 'memory',
+      }
+    : {
+        PG_POOL_MAX: 10,
+        DATABASE_POOLER: 'none',
+        MAINTENANCE_INTERVAL_MS: 30_000,
+        SIMULATOR_MAX_BOTS: 2000,
+        SIMULATOR_COOLDOWN_SEC: 0,
+        SIMULATOR_RUNS_PER_DAY: 0,
+        RATE_LIMIT_STORE: 'redis',
+      };
 }
 
 export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET' | keyof PlatformDefaults> & {
@@ -155,6 +174,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     SIMULATOR_MAX_BOTS: parsedCfg.SIMULATOR_MAX_BOTS ?? defaults.SIMULATOR_MAX_BOTS,
     SIMULATOR_COOLDOWN_SEC: parsedCfg.SIMULATOR_COOLDOWN_SEC ?? defaults.SIMULATOR_COOLDOWN_SEC,
     SIMULATOR_RUNS_PER_DAY: parsedCfg.SIMULATOR_RUNS_PER_DAY ?? defaults.SIMULATOR_RUNS_PER_DAY,
+    RATE_LIMIT_STORE: parsedCfg.RATE_LIMIT_STORE ?? defaults.RATE_LIMIT_STORE,
   };
   if (!cfg.CLIENT_IP_HEADER && env.VERCEL === '1') cfg.CLIENT_IP_HEADER = 'x-real-ip';
   if (!localOnly && cfg.ACCESS_TOKEN_SECRET === DEV_ONLY_SECRET) {

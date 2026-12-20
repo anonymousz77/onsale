@@ -21,14 +21,14 @@ jobs:
     steps:
       - name: Call the maintenance endpoint
         env:
-          API_URL: ${{ vars.API_URL }}
+          MAINTENANCE_URL: ${{ secrets.MAINTENANCE_URL }}
           MAINTENANCE_TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
         run: |
-          if [ -z "$API_URL" ] || [ -z "$MAINTENANCE_TOKEN" ]; then
-            echo "::notice::API_URL or MAINTENANCE_TOKEN is not set; nothing to do."
+          if [ -z "$MAINTENANCE_URL" ] || [ -z "$MAINTENANCE_TOKEN" ]; then
+            echo "::notice::MAINTENANCE_URL or MAINTENANCE_TOKEN is not set; nothing to do."
             exit 0
           fi
           curl -fsS --retry 3 --retry-all-errors --max-time 120 -X POST \
             -H "Authorization: Bearer $MAINTENANCE_TOKEN" \
-            "$API_URL/internal/maintenance"
+            "$MAINTENANCE_URL"
           echo

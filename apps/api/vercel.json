@@ -1,8 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "src/server.ts": {
-      "maxDuration": 300
-    }
-  }
+  "buildCommand": "npm run release"
 }
