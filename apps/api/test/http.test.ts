@@ -18,19 +18,25 @@ afterAll(async () => {
 });
 beforeEach(() => reset(ctx));
 
-async function enterStore(): Promise<{ sessionId: string; token: string }> {
+async function enterStore(): Promise<{ queueToken: string; token: string }> {
   const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
   expect(join.statusCode).toBe(200);
-  const { sessionId, state } = join.json();
+  const { queueToken, state } = join.json();
   expect(state).toBe('waiting');
   await ctx.services.room.admit(ctx.eventId, 1000);
-  const status = await app.inject({ url: `/events/${ctx.eventId}/queue/${sessionId}` });
+  const status = await app.inject({ url: `/events/${ctx.eventId}/queue/status`, headers: { authorization: `Bearer ${queueToken}` } });
   const body = status.json();
   expect(body.state).toBe('admitted');
-  return { sessionId, token: body.accessToken };
+  return { queueToken, token: body.accessToken };
 }
 
 describe('HTTP API', () => {
+  it('polling the queue without a valid queue token returns 401', async () => {
+    const url = `/events/${ctx.eventId}/queue/status`;
+    expect((await app.inject({ url })).statusCode).toBe(401);
+    expect((await app.inject({ url, headers: { authorization: 'Bearer not-a-real-token' } })).statusCode).toBe(401);
+  });
+
   it('rate limits by the real client address: forged X-Forwarded-For values share one limit', async () => {
     const limited = await buildApp({ ...ctx.services, config: { ...ctx.config, RATE_LIMIT_ENABLED: true, RATE_LIMIT_PER_MIN: 5 } });
     try {
@@ -95,7 +101,8 @@ describe('HTTP API', () => {
     expect(seats).toHaveLength(696);
     const avail = (await app.inject({ url: `/events/${ctx.eventId}/availability` })).json();
     expect(avail.states).toBe('a'.repeat(696));
-    expect(avail).toMatchObject({ available: 696, sold: 0, mine: [] });
+    expect(avail).toMatchObject({ available: 696, sold: 0 });
+    expect(avail).not.toHaveProperty('mine'); // per-buyer data needs the access pass (GET /cart)
   });
 
   it('blocks the cart and checkout for sessions that skipped the queue', async () => {
@@ -113,7 +120,7 @@ describe('HTTP API', () => {
   });
 
   it('runs the full journey: queue → admitted → hold → pay → sold', async () => {
-    const { sessionId, token } = await enterStore();
+    const { token } = await enterStore();
     const auth = { authorization: `Bearer ${token}` };
     const seats = (await app.inject({ url: `/events/${ctx.eventId}/seats` })).json().seats.slice(0, 2);
     const seatIds = seats.map((s: { id: string }) => s.id);
@@ -121,9 +128,10 @@ describe('HTTP API', () => {
     const hold = await app.inject({ method: 'PUT', url: `/events/${ctx.eventId}/cart`, headers: auth, payload: { seatIds } });
     expect(hold.statusCode).toBe(200);
 
-    const avail = (await app.inject({ url: `/events/${ctx.eventId}/availability?session=${sessionId}` })).json();
+    const avail = (await app.inject({ url: `/events/${ctx.eventId}/availability` })).json();
     expect(avail.states.slice(0, 2)).toBe('hh');
-    expect([...avail.mine].sort()).toEqual([...seatIds].sort());
+    const cart = (await app.inject({ url: `/events/${ctx.eventId}/cart`, headers: auth })).json();
+    expect([...cart.seatIds].sort()).toEqual([...seatIds].sort());
 
     const missingKey = await app.inject({
       method: 'POST',

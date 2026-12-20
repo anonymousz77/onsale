@@ -1,6 +1,9 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { AppError } from '../lib/errors.js';
 
+/** A queue token outlives any realistic wait; the waiting-room entry itself expires sooner. */
+const QUEUE_TOKEN_TTL_SEC = 12 * 3600;
+
 export interface AccessClaims {
   session: string;
   eventId: string;
@@ -26,6 +29,31 @@ export class AccessTokens {
       .setExpirationTime(Math.floor(expiresAtMs / 1000))
       .setAudience('onsale:shop')
       .sign(this.key);
+  }
+
+  /**
+   * A place in line. The server picks the session id and signs it, so the id is never
+   * chosen by a client and never travels in a URL (where it would land in logs).
+   * A different audience from the access pass, so one can't stand in for the other.
+   */
+  async issueQueue(claims: AccessClaims, ttlSec = QUEUE_TOKEN_TTL_SEC): Promise<string> {
+    return new SignJWT({ evt: claims.eventId })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(claims.session)
+      .setIssuedAt()
+      .setExpirationTime(`${ttlSec}s`)
+      .setAudience('onsale:queue')
+      .sign(this.key);
+  }
+
+  async verifyQueue(token: string): Promise<AccessClaims> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, { audience: 'onsale:queue', algorithms: ['HS256'] });
+      if (typeof payload.sub !== 'string' || typeof payload.evt !== 'string') throw new Error('malformed claims');
+      return { session: payload.sub, eventId: payload.evt };
+    } catch {
+      throw new AppError(401, 'invalid_queue_token', 'Your place in line could not be verified. Please join the queue again.');
+    }
   }
 
   async verify(token: string): Promise<AccessClaims> {

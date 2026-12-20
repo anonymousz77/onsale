@@ -126,7 +126,12 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
         description: 'High-concurrency ticket onsale engine: waiting room, atomic seat holds, idempotent checkout.',
         version: '1.0.0',
       },
-      components: { securitySchemes: { accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
+      components: {
+        securitySchemes: {
+          accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          queueToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        },
+      },
     },
     transform: jsonSchemaTransform,
   });
