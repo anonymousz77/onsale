@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import type { Db } from './pool.js';
 
@@ -44,7 +44,10 @@ export async function migrate(db: Db, log: (msg: string) => void = console.log):
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run directly (`npm run migrate`). pathToFileURL handles Windows paths (file:///F:/...).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { loadEnvFiles } = await import('../lib/loadEnv.js');
+  loadEnvFiles();
   const { createPool } = await import('./pool.js');
   const { loadConfig } = await import('../config.js');
   const db = createPool(loadConfig().DATABASE_URL);
