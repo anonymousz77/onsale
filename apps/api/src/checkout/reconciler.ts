@@ -21,6 +21,7 @@ interface PendingRow {
  */
 export async function reconcilePending(
   deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics'>,
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<{ paid: number; failed: number; unresolved: number }> {
   const { rows } = await deps.db.query<PendingRow>(
     `SELECT o.id, o.event_id, o.session_id,
@@ -36,6 +37,7 @@ export async function reconcilePending(
 
   const tally = { paid: 0, failed: 0, unresolved: 0 };
   for (const o of rows) {
+    if (signal?.aborted) break; // shutting down: leave the rest for the next run or instance
     const result = await deps.payments.lookup(o.id);
     if (result?.status === 'succeeded') {
       const won = await markPaid(deps, {
