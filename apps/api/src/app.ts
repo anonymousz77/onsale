@@ -22,6 +22,8 @@ import { SeatHolds } from './holds/seatHolds.js';
 import { EventsRepo } from './events/eventsRepo.js';
 import { SeatMapCache } from './events/seatMapCache.js';
 import { StatsCache } from './events/statsCache.js';
+import { createBackground, type Background } from './lib/background.js';
+import { createMaintenanceTrigger } from './maintenance.js';
 import { IdempotencyStore } from './checkout/idempotency.js';
 import { MockPaymentProvider, StripePaymentProvider, type PaymentProvider } from './payments/provider.js';
 import { CrowdSimulator } from './sim/simulator.js';
@@ -41,11 +43,17 @@ export interface Services {
   idempotency: IdempotencyStore;
   payments: PaymentProvider;
   simulator: CrowdSimulator;
+  /** Run work after the response (waitUntil on Vercel). */
+  background: Background;
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     access?: AccessClaims;
+  }
+  interface FastifyContextConfig {
+    /** Responses from this route may kick off background maintenance (at most every 30 s). */
+    triggersMaintenance?: boolean;
   }
 }
 
@@ -72,7 +80,8 @@ export function createServices(config: Config, db: Db, redis: Redis, log: CrowdS
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
   const simulator = new CrowdSimulator({ db, holds, room, payments: provider, idempotency, metrics, events, seatMap }, log);
   const stats = new StatsCache({ config, events, room, seatMap, simulator });
-  return { config, db, redis, metrics, room, tokens, holds, events, seatMap, stats, idempotency, payments: provider, simulator };
+  const background = createBackground(log);
+  return { config, db, redis, metrics, room, tokens, holds, events, seatMap, stats, idempotency, payments: provider, simulator, background };
 }
 
 type CrowdSimulatorLog = { error: (o: object, msg: string) => void };
@@ -111,6 +120,12 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+
+  // Serverless has no timer: busy routes start maintenance after their response instead.
+  const triggerMaintenance = createMaintenanceTrigger(services);
+  app.addHook('onResponse', async (req) => {
+    if (req.routeOptions.config?.triggersMaintenance) triggerMaintenance();
+  });
 
   await app.register(helmet, {
     // The API is called cross-origin by the web app; responses must stay readable there.

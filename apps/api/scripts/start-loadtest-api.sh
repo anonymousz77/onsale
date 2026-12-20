@@ -10,4 +10,5 @@ export ADMIT_RATE_PER_SEC="${ADMIT_RATE_PER_SEC:-150}"
 export MAX_ACTIVE_SESSIONS="${MAX_ACTIVE_SESSIONS:-400}"
 export DEMO_MODE=false
 export LOG_LEVEL=warn
+node dist/release.js
 exec node dist/server.js

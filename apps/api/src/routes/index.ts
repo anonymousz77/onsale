@@ -11,6 +11,11 @@ import { resetEvent } from '../events/reset.js';
 import { MAX_CACHED_EVENTS } from '../events/eventsRepo.js';
 import { setBounded } from '../lib/bounded.js';
 import { admitIfDue } from '../queue/admission.js';
+import { claimSimulatorRun } from '../sim/simulatorGate.js';
+import { runMaintenance } from '../maintenance.js';
+
+/** A simulator run stops after this long, well inside a 300 s Vercel function. */
+const SIMULATOR_RUN_LIMIT_MS = 120_000;
 
 const EventParams = z.object({ eventId: z.uuid() });
 
@@ -42,6 +47,14 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   };
   app.get('/readyz', { schema: { hide: true } }, readiness);
   app.get('/health', { schema: { hide: true } }, readiness);
+
+  // Called by the scheduled GitHub Action, so maintenance still runs when nobody visits.
+  app.post('/internal/maintenance', { schema: { hide: true }, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    if (!s.config.MAINTENANCE_TOKEN || !bearerMatches(req.headers.authorization, s.config.MAINTENANCE_TOKEN)) {
+      throw new AppError(401, 'maintenance_token_required', 'A valid maintenance token is required.');
+    }
+    return runMaintenance(s);
+  });
 
   app.get('/metrics', { schema: { hide: true }, config: { rateLimit: false } }, async (req, reply) => {
     if (s.config.METRICS_TOKEN && !bearerMatches(req.headers.authorization, s.config.METRICS_TOKEN)) {
@@ -129,7 +142,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.post(
     '/events/:eventId/queue',
     {
-      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['queue'],
         summary:
@@ -157,7 +170,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get(
     '/events/:eventId/queue/status',
     {
-      config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 120, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['queue'],
         summary: 'Poll queue position with the queue token as a Bearer token. Returns an access pass once admitted.',
@@ -261,7 +274,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     '/events/:eventId/checkout',
     {
       preHandler: guard,
-      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['checkout'],
         summary: 'Pay for held seats. Requires an Idempotency-Key header; retries are safe.',
@@ -310,10 +323,19 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       },
     },
     async (req) => {
+      const { eventId } = req.params;
       if (!s.config.DEMO_MODE) throw new AppError(403, 'simulator_disabled', 'The simulator is only available in the demo.');
-      await s.events.get(req.params.eventId);
-      const spawned = await s.simulator.spawn(req.params.eventId, req.body.bots);
+      await s.events.get(eventId);
+      // Checked before claiming a run, so a click on a sold-out onsale doesn't use up the budget.
+      if (await s.simulator.isSoldOut(eventId)) {
+        throw new AppError(409, 'sold_out', 'This onsale is sold out. Reset it to release a new crowd.');
+      }
+      await claimSimulatorRun(s.redis, s.config);
+      if (s.simulator.activeBots > 0) throw new AppError(409, 'simulator_running', 'A crowd is already on its way. Watch it sell out first.');
+      const spawned = await s.simulator.spawn(eventId, Math.min(req.body.bots, s.config.SIMULATOR_MAX_BOTS));
       if (spawned === 0) throw new AppError(409, 'sold_out', 'This onsale is sold out. Reset it to release a new crowd.');
+      // The bots run after the response; on Vercel waitUntil keeps the function alive for them.
+      s.background(s.simulator.drain(eventId, SIMULATOR_RUN_LIMIT_MS));
       return { spawned };
     },
   );

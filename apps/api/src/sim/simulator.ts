@@ -52,7 +52,31 @@ export class CrowdSimulator {
     return n;
   }
 
-  private async isSoldOut(eventId: string): Promise<boolean> {
+  /**
+   * Resolve once this event's bots are done, or after `maxMs`. A run that outlives its
+   * limit is stopped: queued bots leave the line, shopping bots give back their seats and
+   * slot. On Vercel this promise is what keeps the function (and the bot loop) alive.
+   */
+  async drain(eventId: string, maxMs: number): Promise<void> {
+    const deadline = Date.now() + maxMs;
+    const mine = () => this.bots.filter((b) => b.eventId === eventId && b.stage !== 'done');
+    while (mine().length > 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, Math.min(250, Math.max(1, deadline - Date.now()))));
+    }
+    const left = mine();
+    if (left.length === 0) return;
+    const queued = left.filter((b) => b.stage === 'queued').map((b) => b.session);
+    const shopping = left.filter((b) => b.stage === 'shopping').map((b) => b.session);
+    for (const b of left) b.stage = 'done';
+    this.clear(eventId);
+    await this.deps.room.abandon(eventId, queued);
+    for (const session of shopping) {
+      await this.deps.holds.release(eventId, session);
+      await this.deps.room.release(eventId, session);
+    }
+  }
+
+  async isSoldOut(eventId: string): Promise<boolean> {
     const [{ seats }, sold] = await Promise.all([this.deps.events.seats(eventId), this.deps.holds.soldCount(eventId)]);
     return sold >= seats.length;
   }
