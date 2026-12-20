@@ -16,6 +16,11 @@ describe('config', () => {
     expect(message).not.toContain(secret);
   });
 
+  it('refuses to start in production without ACCESS_TOKEN_SECRET', () => {
+    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/ACCESS_TOKEN_SECRET/);
+    expect(loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64) }).ACCESS_TOKEN_SECRET).toHaveLength(64);
+  });
+
   it('accepts redis:// and rediss:// URLs', () => {
     expect(loadConfig({ REDIS_URL: 'rediss://default:pw@host.upstash.io:6379' }).REDIS_URL).toMatch(/^rediss:/);
     expect(loadConfig({ REDIS_URL: 'redis://localhost:6379/2' }).REDIS_URL).toBe('redis://localhost:6379/2');

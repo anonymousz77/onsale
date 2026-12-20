@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { createRedis } from '../src/lib/redis.js';
+import { loadConfig } from '../src/config.js';
 import { reset, setup, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
@@ -31,6 +32,18 @@ async function enterStore(): Promise<{ queueToken: string; token: string }> {
 }
 
 describe('HTTP API', () => {
+  it('demo-only endpoints are off unless DEMO_MODE is on: /simulate returns 403 by default', async () => {
+    const defaults = loadConfig({ NODE_ENV: 'test' });
+    const plain = await buildApp({ ...ctx.services, config: { ...ctx.config, ...pickDemoFlags(defaults) } });
+    try {
+      const res = await plain.inject({ method: 'POST', url: `/events/${ctx.eventId}/simulate`, payload: { bots: 5 } });
+      expect(res.statusCode).toBe(403);
+    } finally {
+      await plain.close();
+      ctx.services.simulator.stop();
+    }
+  });
+
   it('polling the queue without a valid queue token returns 401', async () => {
     const url = `/events/${ctx.eventId}/queue/status`;
     expect((await app.inject({ url })).statusCode).toBe(401);
@@ -193,3 +206,8 @@ describe('HTTP API', () => {
     expect((await app.inject({ url: '/docs/json' })).json().paths).toHaveProperty('/events/{eventId}/checkout');
   });
 });
+
+/** Whatever flags gate the demo-only endpoints, taken from a config with nothing set. */
+function pickDemoFlags(c: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(c).filter(([k]) => /DEMO|SIMULATOR/.test(k)));
+}

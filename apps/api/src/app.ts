@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
@@ -97,12 +98,20 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
     // Off by default: trusting X-Forwarded-For from anyone lets a client choose its own IP
     // (and so its own rate-limit bucket). TRUST_PROXY names the proxies to trust.
     trustProxy: config.TRUST_PROXY ?? false,
-    genReqId: (req) => (req.headers['x-request-id'] as string) ?? crypto.randomUUID(),
+    // Accept a caller's request id only if it is short and plain, so it can't flood or forge log lines.
+    genReqId: (req) => {
+      const given = req.headers['x-request-id'];
+      return typeof given === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(given) ? given : crypto.randomUUID();
+    },
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  await app.register(helmet, {
+    // The API is called cross-origin by the web app; responses must stay readable there.
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  });
   await app.register(cors, {
     origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()),
     // @fastify/cors only allows GET, HEAD and POST by default; the cart uses PUT and DELETE.
@@ -135,7 +144,13 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
     },
     transform: jsonSchemaTransform,
   });
-  await app.register(swaggerUi, { routePrefix: '/docs' });
+  // staticCSP: the docs page sets a CSP that allows its own bundled assets. Swagger UI's
+  // bundle also sets inline styles, so styles (never scripts) may be inline on /docs only.
+  await app.register(swaggerUi, {
+    routePrefix: '/docs',
+    staticCSP: true,
+    transformStaticCSP: (header) => header.replace(/style-src ([^;]*)/, (m, v: string) => (v.includes("'unsafe-inline'") ? m : `${m} 'unsafe-inline'`)),
+  });
 
   app.addHook('onResponse', async (req, reply) => {
     metrics.httpDuration

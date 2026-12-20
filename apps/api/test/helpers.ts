@@ -30,7 +30,7 @@ export async function setup(overrides: Partial<Record<keyof Config, string>> = {
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DB_URL,
     REDIS_URL: TEST_REDIS_URL,
-    ENABLE_SIMULATOR: 'false',
+    DEMO_MODE: 'false',
     ...overrides,
   });
   await ensureDatabase(TEST_DB_URL);
