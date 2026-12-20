@@ -68,6 +68,22 @@ describe('WaitingRoom', () => {
 });
 
 describe('ghosts and claim windows', () => {
+  it('a buyer who leaves and rejoins gets the full shopping window again, not the claim window', async () => {
+    const t0 = Date.now();
+    const s = 'session_rejoin_0000';
+    await room.join(ctx.eventId, s, t0);
+    await room.admit(ctx.eventId, 1000, t0);
+    expect(await room.status(ctx.eventId, s, t0)).toEqual({ state: 'admitted', expiresAt: t0 + 60_000 });
+
+    // Leaves after buying: the pass stays valid for a 1 s grace period, then lapses.
+    await room.release(ctx.eventId, s, 1, t0 + 1000);
+
+    const t1 = t0 + 5000;
+    expect(await room.join(ctx.eventId, s, t1)).toBe('joined'); // a lapsed pass is not "active"
+    expect(await room.admit(ctx.eventId, 1000, t1)).toEqual([s]);
+    expect(await room.status(ctx.eventId, s, t1)).toEqual({ state: 'admitted', expiresAt: t1 + 60_000 });
+  });
+
   it('skips sessions that stopped polling instead of giving them a slot', async () => {
     const r = new WaitingRoom(ctx.redis, { admitRatePerSec: 10, maxActive: 25, accessWindowSec: 60, heartbeatSec: 1 });
     const t0 = Date.now();
