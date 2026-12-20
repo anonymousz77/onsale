@@ -29,6 +29,7 @@ export async function reconcilePending(
        FROM orders o LEFT JOIN order_seats os ON os.order_id = o.id
       WHERE o.status = 'pending' AND o.created_at < now() - make_interval(secs => $1)
       GROUP BY o.id
+      ORDER BY o.created_at
       LIMIT 100`,
     [STALE_AFTER_SEC],
   );
@@ -37,7 +38,14 @@ export async function reconcilePending(
   for (const o of rows) {
     const result = await deps.payments.lookup(o.id);
     if (result?.status === 'succeeded') {
-      await markPaid(deps, { orderId: o.id, eventId: o.event_id, session: o.session_id, seatIds: o.seat_ids, reference: result.reference });
+      const won = await markPaid(deps, {
+        orderId: o.id,
+        eventId: o.event_id,
+        session: o.session_id,
+        seatIds: o.seat_ids,
+        reference: result.reference,
+      });
+      if (!won) continue; // settled elsewhere in the meantime
       await deps.idempotency.completeByOrder(o.id, {
         statusCode: 201,
         body: { orderId: o.id, status: 'paid', seatIds: o.seat_ids, paymentReference: result.reference },
@@ -45,7 +53,7 @@ export async function reconcilePending(
       tally.paid++;
     } else if (result?.status === 'declined' || o.age_sec > GIVE_UP_AFTER_SEC) {
       const reason = result?.status === 'declined' ? result.reason : 'Payment could not be confirmed';
-      await markFailed(deps, { orderId: o.id, eventId: o.event_id, reason, seatIds: o.seat_ids });
+      if (!(await markFailed(deps, { orderId: o.id, eventId: o.event_id, reason, seatIds: o.seat_ids }))) continue;
       await deps.idempotency.completeByOrder(o.id, {
         statusCode: 402,
         body: { error: { code: 'payment_declined', message: reason }, orderId: o.id, status: 'failed' },

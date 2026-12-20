@@ -4,7 +4,8 @@ import { createPool } from './db/pool.js';
 import { migrate } from './db/migrate.js';
 import { seedDemo } from './db/seed.js';
 import { ensureDatabase, ensureRedis, StartupError } from './db/preflight.js';
-import { createRedis } from './lib/redis.js';
+import { createRedis, keys } from './lib/redis.js';
+import { withRedisLock } from './lib/lock.js';
 import { buildApp, createServices } from './app.js';
 import { startAdmitter } from './queue/admitter.js';
 import { reconcilePending } from './checkout/reconciler.js';
@@ -58,12 +59,21 @@ const stopAdmitter = config.RUN_ADMITTER
     })
   : async () => undefined;
 
+// One reconciler run at a time: never overlap on this instance (in-flight guard),
+// and never across instances (Redis lock, released only by its owner).
+let reconciling = false;
 const reconcileTimer = setInterval(() => {
-  if (isIdle()) return;
-  reconcilePending(services)
-    .then((r) => (r.paid || r.failed) && app.log.info(r, 'reconciler settled orders'))
-    .catch((err) => app.log.error({ err }, 'reconciler failed'));
-  services.idempotency.purgeOlderThan(24).catch(() => undefined);
+  if (isIdle() || reconciling) return;
+  reconciling = true;
+  withRedisLock(redis, keys.maintenanceLock(), 60_000, async () => {
+    const r = await reconcilePending(services);
+    if (r.paid || r.failed) app.log.info(r, 'reconciler settled orders');
+    await services.idempotency.purgeOlderThan(24).catch(() => undefined);
+  })
+    .catch((err) => app.log.error({ err }, 'reconciler failed'))
+    .finally(() => {
+      reconciling = false;
+    });
 }, 30_000);
 
 await app.listen({ port: config.PORT, host: config.HOST });

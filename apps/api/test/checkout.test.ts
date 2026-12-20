@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { checkout } from '../src/checkout/checkout.js';
+import { checkout, markFailed } from '../src/checkout/checkout.js';
 import { reconcilePending } from '../src/checkout/reconciler.js';
 import type { ChargeRequest, ChargeResult, PaymentProvider } from '../src/payments/provider.js';
 import { admitDirectly, firstSeats, reset, setup, type TestContext } from './helpers.js';
@@ -56,6 +56,25 @@ async function buy(session: string, seatIds: string[], opts: { key?: string; pm?
 }
 
 describe('checkout', () => {
+  it('markFailed on a paid order changes nothing: seats and the sold set stay intact', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await admitDirectly(ctx, 'alice');
+    const res = await buy('alice', seats);
+    expect(res.statusCode).toBe(201);
+    const orderId = (res.body as { orderId: string }).orderId;
+
+    // A late reconciler or a stale retry tries to fail an order that already won.
+    const changed = await markFailed(ctx.services, { orderId, eventId: ctx.eventId, reason: 'late', seatIds: seats });
+
+    expect(changed).toBe(false);
+    const { rows } = await ctx.db.query(
+      'SELECT status, (SELECT count(*)::int FROM order_seats WHERE order_id = $1) AS seats FROM orders WHERE id = $1',
+      [orderId],
+    );
+    expect(rows[0]).toEqual({ status: 'paid', seats: 2 });
+    expect([...(await ctx.services.holds.states(ctx.eventId, seats)).values()]).toEqual(['sold', 'sold']);
+  });
+
   it('sells held seats and marks them sold', async () => {
     const seats = await firstSeats(ctx, 2);
     await admitDirectly(ctx, 'alice');
