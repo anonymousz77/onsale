@@ -50,8 +50,10 @@ while takes up to a minute. The web app shows a "waking up" message while that h
 
 ## Staying inside the free limits
 
-- The admitter and reconciler sleep after 60 seconds without buyer traffic, so an idle
-  deployment makes no Redis calls.
+- The admitter sleeps after 60 seconds without buyer traffic. Maintenance keeps running
+  every 30 s whether or not anyone is buying (about 9k Redis commands a day for its lock
+  and purge gate, plus one indexed Postgres query per run), because a charged order must
+  always be settled.
 - `RATE_LIMIT_STORE=memory` (set in `render.yaml`) avoids a Redis call per request.
 - A "Release 2,000 buyers" run costs roughly 20–30k Redis commands. Upstash's free tier
   allows 500k a month, which is plenty for a portfolio demo.
