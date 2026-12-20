@@ -1,0 +1,13 @@
+# Upload only what the builds need. Everything else (local secrets, notes, tool folders,
+# build output) stays on the machine.
+/*
+!/apps
+!/package.json
+!/package-lock.json
+!/.nvmrc
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+*.log

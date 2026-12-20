@@ -30,6 +30,7 @@ describe('config', () => {
       SIMULATOR_COOLDOWN_SEC: 300,
       SIMULATOR_RUNS_PER_DAY: 1,
       MAINTENANCE_INTERVAL_MS: 0,
+      RATE_LIMIT_STORE: 'memory',
     });
     const node = loadConfig({ NODE_ENV: 'test' });
     expect(node).toMatchObject({
@@ -39,6 +40,7 @@ describe('config', () => {
       SIMULATOR_COOLDOWN_SEC: 0,
       SIMULATOR_RUNS_PER_DAY: 0,
       MAINTENANCE_INTERVAL_MS: 30_000,
+      RATE_LIMIT_STORE: 'redis',
     });
     // Explicit settings win over the platform defaults.
     expect(loadConfig({ VERCEL: '1', NODE_ENV: 'test', PG_POOL_MAX: '5', SIMULATOR_RUNS_PER_DAY: '4' })).toMatchObject({
