@@ -4,6 +4,7 @@ import { WaitingRoom as WR } from '../queue/waitingRoom.js';
 import type { SeatHolds } from '../holds/seatHolds.js';
 import type { EventsRepo, SeatRecord } from '../events/eventsRepo.js';
 import type { SeatMapCache } from '../events/seatMapCache.js';
+import { admitIfDue } from '../queue/admission.js';
 import { checkout, type CheckoutDeps } from '../checkout/checkout.js';
 
 interface Bot {
@@ -87,6 +88,8 @@ export class CrowdSimulator {
       await this.deps.room.abandon(e, leaving.map((b) => b.session));
       for (const b of leaving) b.stage = 'done';
     }
+    // Bots poll like real buyers, so they move the line too (request-driven admission).
+    for (const e of events) await admitIfDue(this.deps, e, now);
     // One round trip per event tells every queued bot whether it has been admitted.
     const admitted = new Map(await Promise.all(events.map(async (e) => [e, await this.deps.room.activeSessions(e)] as const)));
     for (const bot of this.bots) {

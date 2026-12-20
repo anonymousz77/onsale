@@ -55,6 +55,7 @@ export function createServices(config: Config, db: Db, redis: Redis, log: CrowdS
     admitRatePerSec: config.ADMIT_RATE_PER_SEC,
     maxActive: config.MAX_ACTIVE_SESSIONS,
     accessWindowSec: config.ACCESS_WINDOW_SEC,
+    onAdmitted: (_eventId, count) => metrics.queueAdmitted.inc(count),
   });
   const holds = new SeatHolds(redis, config.HOLD_TTL_SEC);
   const events = new EventsRepo(db, holds);

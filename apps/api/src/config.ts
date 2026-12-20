@@ -39,11 +39,6 @@ const EnvSchema = z.object({
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).default('mock'),
   STRIPE_SECRET_KEY: z.string().optional(),
 
-  /** Run the admission loop in this process. Disable to run it as a separate worker. */
-  RUN_ADMITTER: z
-    .enum(['true', 'false'])
-    .default('true')
-    .transform((v) => v === 'true'),
   /**
    * Public demo behaviour: anyone may release simulated buyers, reset a sold-out onsale,
    * and a sold-out onsale resets itself. Off by default; on only for the live demo.

@@ -7,6 +7,7 @@ import { Redis } from 'ioredis';
  */
 export const keys = {
   waiting: (e: string) => `q:{${e}}:waiting`,
+  lastAdmitAt: (e: string) => `q:{${e}}:lastAdmitAt`,
   active: (e: string) => `q:{${e}}:active`,
   stats: (e: string) => `q:{${e}}:stats`,
   claimed: (e: string) => `q:{${e}}:claimed`,
@@ -15,7 +16,6 @@ export const keys = {
   sessionHolds: (e: string, session: string) => `holds:{${e}}:${session}`,
   sold: (e: string) => `sold:{${e}}`,
   soldLoaded: (e: string) => `sold:{${e}}:loaded`,
-  admitterLock: () => 'lock:admitter',
   maintenanceLock: () => 'lock:maintenance',
   purgeGate: () => 'maint:purge',
 };

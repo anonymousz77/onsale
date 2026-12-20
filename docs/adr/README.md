@@ -4,3 +4,4 @@
 2. [Holds replace the whole cart, all or nothing](0002-all-or-nothing-cart-replacement.md)
 3. [Idempotency keys plus a reconciler for checkout](0003-idempotent-checkout-and-reconciliation.md)
 4. [Heartbeats and claim windows in the waiting room](0004-heartbeats-and-claim-windows.md)
+5. [Request-driven admission instead of a leader-elected loop](0005-request-driven-admission.md)

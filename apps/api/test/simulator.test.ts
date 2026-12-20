@@ -15,10 +15,9 @@ describe('crowd simulator', () => {
     const capacity = (await services.events.seats(eventId)).seats.length;
     await services.simulator.spawn(eventId, 600);
 
-    // Drive admission ourselves (no admitter loop in tests) until the bots are done.
+    // Nothing drives admission from outside: the simulator's own polling must move the line.
     const deadline = Date.now() + 60_000;
     while (services.simulator.activeBots > 0 && Date.now() < deadline) {
-      await services.room.admit(eventId, 1000);
       await new Promise((r) => setTimeout(r, 250));
     }
 
