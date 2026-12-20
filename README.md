@@ -117,9 +117,12 @@ exactly the behaviour worth testing:
   retry then replays `201`.
 - Waiting-room fairness, capacity limits, ghost skipping, claim windows, and that only
   one of three competing admitters ever admits.
+- A late status change (a reconciler racing a checkout) never undoes a paid order, a
+  payment still `processing` at the bank keeps its order pending instead of failing it,
+  and a stuck order is settled even when nobody is using the site.
 
 ```bash
-npm test          # 37 API integration tests + 5 web unit tests
+npm test          # 53 API integration tests + 8 web unit tests
 ```
 
 ## Try it
@@ -166,7 +169,33 @@ Work on top of the original project, newest last. Each item is its own commit wi
   CI at it.
 - Added landing-page traffic (event page plus `/stats` polling) to the k6 spike and a
   manually triggered **Load test** workflow that runs 2,000 buyers and 2,000 landing
-  browsers on a fresh runner, audits sales and uploads the results.
+  browsers on a fresh runner, audits sales and uploads the results. The baseline run
+  showed landing-page polling starving checkout (checkout p95 47 s), which later work
+  targets.
+- **Rejoining buyers:** a buyer who left or bought and then queued again got only the
+  30-second claim window instead of the full 10 minutes, and a lapsed pass still counted
+  as "active". Both fixed in the Lua scripts.
+- **Guarded order changes:** an order now changes status only from `pending`, and only
+  the winner of that change touches seats, the sold set and the tickets count. A failure
+  arriving after a payment no longer deletes a paid order's seats, and checkout answers
+  with whatever was actually recorded. The reconciler runs one at a time across
+  instances (a Redis lock, not a Postgres advisory lock, so it works behind a
+  transaction pooler).
+- **No stuck idempotency keys:** the order, its seats and the key's link to the order
+  commit in one transaction, so a failure can't leave a key blocking retries for 24 h.
+- **Stripe outcomes:** `processing` and `requires_capture` are treated as unknown (the
+  order stays pending) instead of as declines, and before giving up on an unconfirmed
+  payment the reconciler cancels it, so it can never succeed after the order is failed.
+- **Health checks that fail:** `/health` and `/readyz` return 503 when Postgres or
+  Redis is down; `/livez` is the liveness check the Docker image uses.
+- **Maintenance on quiet sites:** settling stuck orders and purging old keys used to
+  stop whenever there was no buyer traffic. It now runs whenever stale orders exist.
+- **Timeouts everywhere:** Postgres connect, statement and idle-in-transaction
+  timeouts, Redis command and connect timeouts, Stripe request timeout and retries, and
+  a shutdown deadline, all configurable.
+- **Windows and concurrent boots:** `npm run migrate` and `npm run seed` silently did
+  nothing on Windows; they now run (and read `.env` like the server). Seeding is one
+  transaction with `ON CONFLICT`, so instances booting together create one event.
 
 ## Stack
 
