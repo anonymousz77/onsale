@@ -2,7 +2,7 @@ import type { CheckoutDeps } from './checkout.js';
 import { markFailed, markPaid } from './checkout.js';
 
 /** Pending orders older than this are investigated. Normal checkouts settle in seconds. */
-const STALE_AFTER_SEC = 90;
+export const STALE_AFTER_SEC = 90;
 /** If the provider still has no record after this long, the charge never happened. */
 const GIVE_UP_AFTER_SEC = 15 * 60;
 
