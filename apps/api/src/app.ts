@@ -72,6 +72,17 @@ export function createServices(config: Config, db: Db, redis: Redis, log: CrowdS
 
 type CrowdSimulatorLog = { error: (o: object, msg: string) => void };
 
+/**
+ * The address to rate-limit on. On a platform that sets a trusted client-IP header
+ * (Vercel's x-real-ip), use it; otherwise Fastify's req.ip, which honours
+ * X-Forwarded-For only for the configured number of trusted proxies.
+ */
+export function clientIp(req: FastifyRequest, header?: string): string {
+  const value = header ? req.headers[header] : undefined;
+  const first = (Array.isArray(value) ? value[0] : value)?.split(',')[0]?.trim();
+  return first || req.ip;
+}
+
 export async function buildApp(services: Services): Promise<FastifyInstance> {
   const { config, metrics } = services;
   const app = Fastify({
@@ -83,7 +94,9 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
             redact: ['req.headers.authorization'],
             transport: config.NODE_ENV === 'development' ? { target: 'pino-pretty' } : undefined,
           },
-    trustProxy: true,
+    // Off by default: trusting X-Forwarded-For from anyone lets a client choose its own IP
+    // (and so its own rate-limit bucket). TRUST_PROXY names the proxies to trust.
+    trustProxy: config.TRUST_PROXY ?? false,
     genReqId: (req) => (req.headers['x-request-id'] as string) ?? crypto.randomUUID(),
   }).withTypeProvider<ZodTypeProvider>();
 
@@ -99,8 +112,9 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
   if (config.RATE_LIMIT_ENABLED)
     await app.register(rateLimit, {
       global: true,
-      max: 300,
+      max: config.RATE_LIMIT_PER_MIN,
       timeWindow: '1 minute',
+      keyGenerator: (req) => clientIp(req, config.CLIENT_IP_HEADER),
       redis: config.NODE_ENV === 'test' || config.RATE_LIMIT_STORE === 'memory' ? undefined : services.redis,
       nameSpace: 'rl:',
       skipOnError: true, // fail open: a Redis blip must not take the storefront down
