@@ -12,6 +12,10 @@ const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 export async function migrate(db: Db, log: (msg: string) => void = console.log): Promise<void> {
   const client = await db.connect();
   try {
+    // Migrations and waiting for another instance's migration lock may legitimately take
+    // longer than the runtime statement timeout. Migrations use a direct (non-pooled)
+    // connection, so a session setting is safe here.
+    await client.query('SET statement_timeout = 0');
     await client.query('SELECT pg_advisory_lock(727001)');
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`);
@@ -35,6 +39,7 @@ export async function migrate(db: Db, log: (msg: string) => void = console.log):
     }
   } finally {
     await client.query('SELECT pg_advisory_unlock(727001)').catch(() => undefined);
+    await client.query('RESET statement_timeout').catch(() => undefined);
     client.release();
   }
 }

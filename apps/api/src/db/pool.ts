@@ -3,12 +3,21 @@ import pg from 'pg';
 export type Db = pg.Pool;
 export type Tx = pg.PoolClient;
 
-export function createPool(connectionString: string): Db {
+export interface PoolTimeouts {
+  connectTimeoutMs?: number;
+  statementTimeoutMs?: number;
+  idleInTransactionTimeoutMs?: number;
+}
+
+export function createPool(connectionString: string, timeouts: PoolTimeouts = {}): Db {
   const needsTls = /sslmode=require|neon\.tech|render\.com/.test(connectionString);
   return new pg.Pool({
     connectionString,
     max: 10,
     idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: timeouts.connectTimeoutMs ?? 5_000,
+    statement_timeout: timeouts.statementTimeoutMs ?? 5_000,
+    idle_in_transaction_session_timeout: timeouts.idleInTransactionTimeoutMs ?? 10_000,
     ssl: needsTls ? { rejectUnauthorized: true } : undefined,
   });
 }
