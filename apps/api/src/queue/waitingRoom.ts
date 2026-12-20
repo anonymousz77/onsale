@@ -16,8 +16,9 @@ import { keys } from '../lib/redis.js';
 // from the head of the queue. Sessions whose heartbeat has lapsed (tab closed, phone
 // locked, gave up) are dropped instead of admitted, so ghosts never take a slot.
 // Admitted sessions get a short *claim* window; it becomes the full access window
-// only once the buyer actually polls and picks up their pass.
-// KEYS: waiting, active, stats
+// only once the buyer actually polls and picks up their pass. Admission also clears
+// any earlier claim, so a buyer who left and rejoined gets a fresh claim, not a stale one.
+// KEYS: waiting, active, stats, claimed
 // ARGV: nowMs, batch, maxActive, claimWindowMs, heartbeatKeyPrefix
 const ADMIT_LUA = `
 local now = tonumber(ARGV[1])
@@ -38,6 +39,7 @@ while #admitted < want and budget > 0 do
   local token = popped[1]
   if redis.call('EXISTS', hbPrefix .. token) == 1 then
     redis.call('ZADD', KEYS[2], now + claimMs, token)
+    redis.call('SREM', KEYS[4], token)
     admitted[#admitted + 1] = token
   else
     dropped = dropped + 1
@@ -49,11 +51,16 @@ return admitted
 `;
 
 // Join is idempotent: a session already waiting keeps its place; one already
-// admitted stays admitted. KEYS: waiting, active, stats, heartbeat
-// ARGV: token, score, heartbeatMs
+// admitted stays admitted. A pass that has lapsed counts as gone, so that buyer
+// queues again. KEYS: waiting, active, stats, heartbeat
+// ARGV: token, score, heartbeatMs, nowMs
 const JOIN_LUA = `
 redis.call('SET', KEYS[4], '1', 'PX', ARGV[3])
-if redis.call('ZSCORE', KEYS[2], ARGV[1]) then return 'active' end
+local activeUntil = redis.call('ZSCORE', KEYS[2], ARGV[1])
+if activeUntil then
+  if tonumber(activeUntil) > tonumber(ARGV[4]) then return 'active' end
+  redis.call('ZREM', KEYS[2], ARGV[1])
+end
 local added = redis.call('ZADD', KEYS[1], 'NX', ARGV[2], ARGV[1])
 if added == 1 then redis.call('HINCRBY', KEYS[3], 'joined', 1) return 'joined' end
 return 'waiting'
@@ -133,6 +140,7 @@ export class WaitingRoom {
       sessionId,
       String(score),
       String(heartbeatSec ? heartbeatSec * 1000 : this.heartbeatMs),
+      String(now),
     )) as 'joined' | 'waiting' | 'active';
   }
 
@@ -166,10 +174,11 @@ export class WaitingRoom {
     const batch = Math.max(1, Math.floor((this.opts.admitRatePerSec * tickMs) / 1000));
     return (await this.redis.eval(
       ADMIT_LUA,
-      3,
+      4,
       keys.waiting(eventId),
       keys.active(eventId),
       keys.stats(eventId),
+      keys.claimed(eventId),
       String(now),
       String(batch),
       String(this.opts.maxActive),
