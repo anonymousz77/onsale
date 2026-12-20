@@ -191,8 +191,10 @@ Work on top of the original project, newest last. Each item is its own commit wi
 - **Maintenance on quiet sites:** settling stuck orders and purging old keys used to
   stop whenever there was no buyer traffic. It now runs whenever stale orders exist.
 - **Timeouts everywhere:** Postgres connect, statement and idle-in-transaction
-  timeouts, Redis command and connect timeouts, Stripe request timeout and retries, and
-  a shutdown deadline, all configurable.
+  timeouts (set after connecting, so they also work behind a connection pooler), Redis
+  command and connect timeouts, Stripe request timeout and retries, and a shutdown
+  deadline, all configurable. Shutdown drains HTTP requests while background work stops,
+  and a charged order is retried briefly before it is left to the reconciler.
 - **Windows and concurrent boots:** `npm run migrate` and `npm run seed` silently did
   nothing on Windows; they now run (and read `.env` like the server). Seeding is one
   transaction with `ON CONFLICT`, so instances booting together create one event.
