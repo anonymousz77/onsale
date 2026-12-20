@@ -106,3 +106,9 @@ either setting.
 
 Set `PAYMENT_PROVIDER=stripe` and `STRIPE_SECRET_KEY=sk_test_…`. The API refuses to start
 with a live key.
+
+To settle orders the moment Stripe knows the outcome, add a webhook endpoint in the Stripe
+dashboard (test mode) pointing at `https://<api>/webhooks/stripe`, subscribed to
+`payment_intent.succeeded`, `payment_intent.payment_failed` and
+`payment_intent.canceled`, and set its signing secret as `STRIPE_WEBHOOK_SECRET`. The
+reconciler still settles anything a webhook misses.
