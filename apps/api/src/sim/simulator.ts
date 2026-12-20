@@ -6,10 +6,22 @@ import type { EventsRepo, SeatRecord } from '../events/eventsRepo.js';
 import type { SeatMapCache } from '../events/seatMapCache.js';
 import { admitIfDue } from '../queue/admission.js';
 import { checkout, type CheckoutDeps } from '../checkout/checkout.js';
+import { keys, type Redis } from '../lib/redis.js';
+
+/** Delete the crowd marker only if it still belongs to this run (a reset may have replaced it). */
+const RELEASE_CROWD_LUA = `
+local v = redis.call('GET', KEYS[1])
+if v and string.sub(v, 1, string.len(ARGV[1]) + 1) == ARGV[1] .. ' ' then return redis.call('DEL', KEYS[1]) end
+return 0
+`;
+
+/** Safety net: the marker outlives the longest run (/simulate stops a run at 120 s). */
+const CROWD_TTL_MS = 150_000;
 
 interface Bot {
   session: string;
   eventId: string;
+  runId: string;
   stage: 'queued' | 'shopping' | 'done';
   attempts: number;
   nextActionAt: number;
@@ -21,6 +33,10 @@ interface Bot {
  * visitor competes with real contention and can watch the numbers on /ops.
  *
  * (Load testing over HTTP is done separately with k6; see /load.)
+ *
+ * On serverless, a run lives in one function instance while requests (stats, resets,
+ * new runs) land on others, so each run is also recorded in Redis: other instances read
+ * it, and a reset anywhere deletes it, which stops the bots at their next step.
  */
 export class CrowdSimulator {
   private bots: Bot[] = [];
@@ -29,7 +45,13 @@ export class CrowdSimulator {
   static readonly MAX_BOTS = 3000;
 
   constructor(
-    private readonly deps: CheckoutDeps & { room: WaitingRoom; holds: SeatHolds; events: EventsRepo; seatMap: SeatMapCache },
+    private readonly deps: CheckoutDeps & {
+      redis: Redis;
+      room: WaitingRoom;
+      holds: SeatHolds;
+      events: EventsRepo;
+      seatMap: SeatMapCache;
+    },
     private readonly log: { error: (o: object, msg: string) => void },
   ) {}
 
@@ -41,10 +63,13 @@ export class CrowdSimulator {
     if (await this.isSoldOut(eventId)) return 0;
     const room = Math.max(0, CrowdSimulator.MAX_BOTS - this.activeBots);
     const n = Math.min(count, room);
+    if (n === 0) return 0;
     const now = Date.now();
+    const runId = randomUUID();
+    await this.deps.redis.set(keys.crowd(eventId), `${runId} ${n}`, 'PX', CROWD_TTL_MS);
     const created: Bot[] = [];
     for (let i = 0; i < n; i++) {
-      created.push({ session: `bot_${WR.newSessionId()}`, eventId, stage: 'queued', attempts: 0, nextActionAt: now });
+      created.push({ session: `bot_${WR.newSessionId()}`, eventId, runId, stage: 'queued', attempts: 0, nextActionAt: now });
     }
     for (const bot of created) await this.deps.room.join(eventId, bot.session, now + Math.random() * 50, 900);
     this.bots.push(...created);
@@ -69,11 +94,25 @@ export class CrowdSimulator {
     const shopping = left.filter((b) => b.stage === 'shopping').map((b) => b.session);
     for (const b of left) b.stage = 'done';
     this.clear(eventId);
+    await this.releaseCrowd(eventId, left[0]!.runId);
     await this.deps.room.abandon(eventId, queued);
     for (const session of shopping) {
       await this.deps.holds.release(eventId, session);
       await this.deps.room.release(eventId, session);
     }
+  }
+
+  /** Whether a crowd is running for this event on any instance. */
+  async isRunning(eventId: string): Promise<boolean> {
+    return (await this.deps.redis.exists(keys.crowd(eventId))) === 1;
+  }
+
+  /** Bots still active for this event, on whichever instance runs them. */
+  async activeFor(eventId: string): Promise<number> {
+    const mine = this.bots.filter((b) => b.eventId === eventId && b.stage !== 'done').length;
+    if (mine > 0) return mine;
+    const marker = await this.deps.redis.get(keys.crowd(eventId));
+    return marker ? Number(marker.split(' ')[1]) || 0 : 0;
   }
 
   async isSoldOut(eventId: string): Promise<boolean> {
@@ -104,12 +143,16 @@ export class CrowdSimulator {
   private async step() {
     const now = Date.now();
     if (this.bots.length === 0) return this.stop();
+    await this.dropResetRuns();
     const events = [...new Set(this.bots.filter((b) => b.stage === 'queued').map((b) => b.eventId))];
     // Like real buyers told "sold out", queued bots leave the line at once.
     for (const e of events) {
       if (!(await this.isSoldOut(e))) continue;
       const leaving = this.bots.filter((b) => b.eventId === e && b.stage === 'queued');
-      await this.deps.room.abandon(e, leaving.map((b) => b.session));
+      await this.deps.room.abandon(
+        e,
+        leaving.map((b) => b.session),
+      );
       for (const b of leaving) b.stage = 'done';
     }
     // Bots poll like real buyers, so they move the line too (request-driven admission).
@@ -124,8 +167,44 @@ export class CrowdSimulator {
     }
     const due = this.bots.filter((b) => b.stage === 'shopping' && b.nextActionAt <= now).slice(0, 60);
     await Promise.all(due.map((b) => this.act(b, now)));
+    const finished = this.bots.filter((b) => b.stage === 'done');
     this.bots = this.bots.filter((b) => b.stage !== 'done');
+    await this.publishRuns(finished);
     if (this.bots.length === 0) this.stop();
+  }
+
+  /**
+   * A run whose marker is gone (or replaced) was reset from somewhere: its queue entries,
+   * holds and slots are already wiped, so its bots just stop, touching nothing.
+   */
+  private async dropResetRuns() {
+    for (const [eventId, runId] of this.runs()) {
+      const marker = await this.deps.redis.get(keys.crowd(eventId));
+      if (marker?.startsWith(`${runId} `)) continue;
+      for (const b of this.bots) if (b.eventId === eventId && b.runId === runId) b.stage = 'done';
+    }
+    this.bots = this.bots.filter((b) => b.stage !== 'done');
+  }
+
+  /** Keep each run's bot count current for other instances; remove the marker when a run ends. */
+  private async publishRuns(finished: Bot[]) {
+    const live = this.runs();
+    for (const [eventId, runId] of new Map(finished.map((b) => [b.eventId, b.runId] as const))) {
+      if (live.get(eventId) === runId) {
+        const left = this.bots.filter((b) => b.eventId === eventId).length;
+        await this.deps.redis.set(keys.crowd(eventId), `${runId} ${left}`, 'PX', CROWD_TTL_MS, 'XX');
+      } else {
+        await this.releaseCrowd(eventId, runId);
+      }
+    }
+  }
+
+  private runs(): Map<string, string> {
+    return new Map(this.bots.map((b) => [b.eventId, b.runId] as const));
+  }
+
+  private releaseCrowd(eventId: string, runId: string) {
+    return this.deps.redis.eval(RELEASE_CROWD_LUA, 1, keys.crowd(eventId), runId);
   }
 
   private async act(bot: Bot, now: number) {

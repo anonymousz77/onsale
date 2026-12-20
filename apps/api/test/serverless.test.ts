@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { keys } from '../src/lib/redis.js';
 import { reset, setup, type TestContext } from './helpers.js';
@@ -51,6 +51,24 @@ describe('maintenance triggers', () => {
     expect(res.json()).toMatchObject({ ran: true });
   });
 
+  it('registers traffic-started maintenance before the response ends, while waitUntil can still extend the request', async () => {
+    let response: { writableEnded: boolean } | undefined;
+    const finishedAtRegistration: boolean[] = [];
+    app = await buildApp({
+      ...ctx.services,
+      background: (p) => {
+        finishedAtRegistration.push(response!.writableEnded);
+        background.push(p);
+      },
+    });
+    app.addHook('onRequest', async (_req, reply) => {
+      response = reply.raw;
+    });
+    expect((await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} })).statusCode).toBe(200);
+    await Promise.all(background);
+    expect(finishedAtRegistration).toEqual([false]);
+  });
+
   it('queue traffic starts maintenance in the background at most once per 30 s', async () => {
     await build();
     for (let i = 0; i < 3; i++) {
@@ -91,5 +109,24 @@ describe('the crowd simulator on a free Redis quota', () => {
     expect(Date.now() - started).toBeLessThan(2000);
     expect(ctx.services.simulator.activeBots).toBe(0);
     expect((await ctx.services.room.snapshot(ctx.eventId)).waiting).toBe(0);
+  });
+});
+
+describe('client addresses behind a proxy', () => {
+  it('warns once when proxy headers arrive but no proxy is trusted, since every visitor then shares one rate limit', async () => {
+    await build({ TRUST_PROXY: undefined, CLIENT_IP_HEADER: undefined });
+    const warn = vi.spyOn(app.log, 'warn');
+    for (let i = 0; i < 3; i++) {
+      await app.inject({ url: `/events/${ctx.eventId}`, headers: { 'x-forwarded-for': `203.0.113.${i}` } });
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]!.at(-1))).toMatch(/TRUST_PROXY/);
+  });
+
+  it('stays quiet when the proxy is trusted', async () => {
+    await build({ TRUST_PROXY: '127.0.0.1' });
+    const warn = vi.spyOn(app.log, 'warn');
+    await app.inject({ url: `/events/${ctx.eventId}`, headers: { 'x-forwarded-for': '203.0.113.9' } });
+    expect(warn).not.toHaveBeenCalled();
   });
 });

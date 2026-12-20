@@ -96,6 +96,12 @@ dist/release.js` and then the server. Any host works the same way: run the relea
 once per deploy, then start `node dist/server.js`. Long-running servers keep a 30-second
 maintenance timer, and the simulator is uncapped unless you set the caps.
 
+Behind a reverse proxy or load balancer, set `TRUST_PROXY` to the proxy's addresses (for
+example `loopback, 10.0.0.0/8`), or `CLIENT_IP_HEADER` to the header your platform puts
+the client address in. Otherwise every visitor has the proxy's address and shares one
+rate limit; the API logs a warning the first time it sees `X-Forwarded-For` without
+either setting.
+
 ## Optional: Stripe test mode
 
 Set `PAYMENT_PROVIDER=stripe` and `STRIPE_SECRET_KEY=sk_test_…`. The API refuses to start
