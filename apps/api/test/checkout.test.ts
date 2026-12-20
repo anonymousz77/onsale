@@ -5,12 +5,7 @@ import { reconcilePending } from '../src/checkout/reconciler.js';
 import { IdempotencyStore } from '../src/checkout/idempotency.js';
 import { startMaintenance } from '../src/maintenance.js';
 import type Stripe from 'stripe';
-import {
-  StripePaymentProvider,
-  type ChargeRequest,
-  type ChargeResult,
-  type PaymentProvider,
-} from '../src/payments/provider.js';
+import { StripePaymentProvider, type ChargeRequest, type ChargeResult, type PaymentProvider } from '../src/payments/provider.js';
 import { admitDirectly, firstSeats, reset, setup, type TestContext } from './helpers.js';
 
 /** A provider we can make crash mid-charge, to exercise the reconciler. */
@@ -75,7 +70,7 @@ describe('checkout', () => {
     const orderId = (res.body as { orderId: string }).orderId;
 
     // A late reconciler or a stale retry tries to fail an order that already won.
-    const changed = await markFailed(ctx.services, { orderId, eventId: ctx.eventId, reason: 'late', seatIds: seats });
+    const changed = await markFailed(ctx.services, { orderId, reason: 'late' });
 
     expect(changed).toBe(false);
     const { rows } = await ctx.db.query(
@@ -176,9 +171,9 @@ describe('checkout', () => {
       const seats = await firstSeats(ctx, 2);
       await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
       const key = randomUUID();
-      const results = (
-        await Promise.allSettled(Array.from({ length: 10 }, () => buy('alice', seats, { key, hold: false })))
-      ).map(statusOf);
+      const results = (await Promise.allSettled(Array.from({ length: 10 }, () => buy('alice', seats, { key, hold: false })))).map(
+        statusOf,
+      );
       expect(results.filter((c) => c === 201).length).toBeGreaterThanOrEqual(1);
       expect(results.every((c) => c === 201 || c === 409)).toBe(true);
       const { rows } = await ctx.db.query('SELECT count(*)::int AS n FROM orders');
@@ -221,7 +216,13 @@ describe('checkout', () => {
       const brokenHolds = Object.assign(Object.create(ctx.services.holds), { verifyAndExtend: async () => [] });
       const deps = { ...ctx.services, holds: brokenHolds };
       const attempt = (session: string) =>
-        checkout(deps, { eventId: ctx.eventId, session, idempotencyKey: randomUUID(), seatIds: [seat!], paymentMethod: 'pm_card_visa' });
+        checkout(deps, {
+          eventId: ctx.eventId,
+          session,
+          idempotencyKey: randomUUID(),
+          seatIds: [seat!],
+          paymentMethod: 'pm_card_visa',
+        });
 
       const results = (await Promise.allSettled(Array.from({ length: 20 }, (_, i) => attempt(`ghost_${i}`)))).map(statusOf);
       expect(results.filter((c) => c === 201)).toHaveLength(1);
