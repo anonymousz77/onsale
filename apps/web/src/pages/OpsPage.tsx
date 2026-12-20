@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, money, type Stats } from '../lib/api';
-import { useEvent, useStats } from '../lib/hooks';
+import { opsPollMs, useEvent, useStats } from '../lib/hooks';
 import { REPO_URL } from '../components/Layout';
 
-const HISTORY = 90; // seconds of history in the sparklines
+const HISTORY = 90; // samples in the sparklines: one a second while busy, one per 5 s when quiet
 
 interface Sample {
   t: number;
@@ -17,7 +17,7 @@ interface Sample {
 export function OpsPage() {
   const queryClient = useQueryClient();
   const { data: event } = useEvent();
-  const { data: stats } = useStats(event?.id, 1000);
+  const { data: stats } = useStats(event?.id, opsPollMs);
   const [history, setHistory] = useState<Sample[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -78,7 +78,12 @@ export function OpsPage() {
               key={size}
               className={i === 0 ? 'btn btn-primary' : 'btn btn-quiet'}
               disabled={busy || !stats.simulator.enabled}
-              onClick={() => run(() => api.simulate(event.id, size), (r) => `${r.spawned.toLocaleString()} buyers joined the queue.`)}
+              onClick={() =>
+                run(
+                  () => api.simulate(event.id, size),
+                  (r) => `${r.spawned.toLocaleString()} buyers joined the queue.`,
+                )
+              }
             >
               {i === 0 ? `Release ${size.toLocaleString()} buyers` : `Release ${size.toLocaleString()}`}
             </button>
