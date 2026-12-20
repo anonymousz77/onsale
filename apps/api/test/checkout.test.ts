@@ -3,7 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkout, markFailed } from '../src/checkout/checkout.js';
 import { reconcilePending } from '../src/checkout/reconciler.js';
 import { IdempotencyStore } from '../src/checkout/idempotency.js';
-import type { ChargeRequest, ChargeResult, PaymentProvider } from '../src/payments/provider.js';
+import type Stripe from 'stripe';
+import {
+  StripePaymentProvider,
+  type ChargeRequest,
+  type ChargeResult,
+  type PaymentProvider,
+} from '../src/payments/provider.js';
 import { admitDirectly, firstSeats, reset, setup, type TestContext } from './helpers.js';
 
 /** A provider we can make crash mid-charge, to exercise the reconciler. */
@@ -27,6 +33,9 @@ class ControllablePayments implements PaymentProvider {
   }
   async lookup(orderId: string) {
     return this.charged.get(orderId) ?? null;
+  }
+  async cancel(orderId: string): Promise<'canceled' | 'not_found'> {
+    return this.charged.has(orderId) ? 'canceled' : 'not_found';
   }
 }
 
@@ -220,5 +229,48 @@ describe('checkout', () => {
       expect(replay.statusCode).toBe(201);
       expect(payments.charged.size).toBe(1);
     });
+  });
+});
+
+describe('stripe outcomes', () => {
+  it('a processing payment leaves the order pending, and giving up cancels it before failing the order', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await admitDirectly(ctx, 'alice');
+    await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
+    const canceled: string[] = [];
+    const intent = { id: 'pi_processing_1', status: 'processing', metadata: {} as Record<string, string> };
+    const client = {
+      paymentIntents: {
+        create: async (params: { metadata: Record<string, string> }) => {
+          intent.metadata = params.metadata;
+          return intent;
+        },
+        search: async () => ({ data: [intent] }),
+        cancel: async (id: string) => {
+          canceled.push(id);
+          intent.status = 'canceled';
+          return intent;
+        },
+      },
+    } as unknown as Stripe;
+    const deps = { ...ctx.services, payments: new StripePaymentProvider('sk_test_stub', client) };
+    const input = {
+      eventId: ctx.eventId,
+      session: 'alice',
+      idempotencyKey: randomUUID(),
+      seatIds: seats,
+      paymentMethod: 'pm_card_visa',
+    };
+
+    await expect(checkout(deps, input)).rejects.toThrow(/processing/);
+    const { rows: pending } = await ctx.db.query('SELECT id, status FROM orders');
+    expect(pending).toEqual([{ id: intent.metadata.orderId, status: 'pending' }]);
+
+    // Still processing 16 minutes later: the reconciler cancels before giving up.
+    await ctx.db.query(`UPDATE orders SET created_at = now() - interval '16 minutes'`);
+    expect(await reconcilePending(deps)).toMatchObject({ failed: 1 });
+    expect(canceled).toEqual(['pi_processing_1']);
+    const { rows: settled } = await ctx.db.query('SELECT status FROM orders');
+    expect(settled).toEqual([{ status: 'failed' }]);
   });
 });

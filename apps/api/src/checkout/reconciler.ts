@@ -52,6 +52,12 @@ export async function reconcilePending(
       });
       tally.paid++;
     } else if (result?.status === 'declined' || o.age_sec > GIVE_UP_AFTER_SEC) {
+      // Before giving up on an unconfirmed payment, make sure it can never succeed later.
+      // If the cancel fails (e.g. it just succeeded), leave the order for the next run.
+      if (result?.status !== 'declined' && !(await cancelled(deps.payments, o.id))) {
+        tally.unresolved++;
+        continue;
+      }
       const reason = result?.status === 'declined' ? result.reason : 'Payment could not be confirmed';
       if (!(await markFailed(deps, { orderId: o.id, eventId: o.event_id, reason, seatIds: o.seat_ids }))) continue;
       await deps.idempotency.completeByOrder(o.id, {
@@ -64,4 +70,13 @@ export async function reconcilePending(
     }
   }
   return tally;
+}
+
+async function cancelled(payments: CheckoutDeps['payments'], orderId: string): Promise<boolean> {
+  try {
+    await payments.cancel(orderId); // 'canceled' or 'not_found': either way no payment can succeed
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -18,6 +18,13 @@ export interface PaymentProvider {
   charge(req: ChargeRequest): Promise<ChargeResult>;
   /** Used by the reconciler to settle orders whose outcome is unknown (e.g. process crashed mid-charge). */
   lookup(orderId: string): Promise<ChargeResult | null>;
+  /**
+   * Make sure an order's payment can never succeed. Resolves 'canceled' when a payment
+   * existed and is now canceled, 'not_found' when none was ever created. Throws when
+   * the payment can't be canceled (for example it already succeeded), so the caller
+   * keeps the order pending and looks again.
+   */
+  cancel(orderId: string): Promise<'canceled' | 'not_found'>;
 }
 
 /**
@@ -49,6 +56,14 @@ export class MockPaymentProvider implements PaymentProvider {
   async lookup(orderId: string): Promise<ChargeResult | null> {
     return this.results.get(orderId) ?? null;
   }
+
+  async cancel(orderId: string): Promise<'canceled' | 'not_found'> {
+    const prior = this.results.get(orderId);
+    if (prior?.status === 'succeeded') throw new Error(`payment for order ${orderId} already succeeded`);
+    // Remember the cancellation so a late charge for this order can't succeed afterwards.
+    this.results.set(orderId, { status: 'declined', reason: 'Payment canceled' });
+    return prior ? 'canceled' : 'not_found';
+  }
 }
 
 /** Stripe PaymentIntents, test mode only (config refuses live keys). */
@@ -56,8 +71,9 @@ export class StripePaymentProvider implements PaymentProvider {
   readonly name = 'stripe';
   private readonly stripe: Stripe;
 
-  constructor(secretKey: string) {
-    this.stripe = new Stripe(secretKey);
+  /** @param client an already configured client (tests pass a stub); built from `secretKey` otherwise. */
+  constructor(secretKey: string, client?: Stripe) {
+    this.stripe = client ?? new Stripe(secretKey);
   }
 
   async charge(req: ChargeRequest): Promise<ChargeResult> {
@@ -73,9 +89,16 @@ export class StripePaymentProvider implements PaymentProvider {
         },
         { idempotencyKey: `order-${req.orderId}` },
       );
-      return pi.status === 'succeeded'
-        ? { status: 'succeeded', reference: pi.id }
-        : { status: 'declined', reason: `Payment ${pi.status}` };
+      if (pi.status === 'succeeded') return { status: 'succeeded', reference: pi.id };
+      // The bank hasn't decided yet: the outcome is unknown, not a decline. Throwing keeps
+      // the order pending for the reconciler, so a late success is never thrown away.
+      if (pi.status === 'processing' || pi.status === 'requires_capture') {
+        throw new Error(`Payment ${pi.id} is ${pi.status}; outcome not known yet`);
+      }
+      // Anything else (e.g. requires_action: this flow can't run 3-D Secure) can't complete
+      // here. Cancel it so it can never succeed later, then report a decline.
+      if (pi.status !== 'canceled') await this.stripe.paymentIntents.cancel(pi.id);
+      return { status: 'declined', reason: `Payment ${pi.status.replace(/_/g, ' ')}` };
     } catch (err) {
       if (err instanceof Stripe.errors.StripeCardError) {
         return { status: 'declined', reason: err.message };
@@ -85,14 +108,27 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   async lookup(orderId: string): Promise<ChargeResult | null> {
-    const res = await this.stripe.paymentIntents.search({ query: `metadata['orderId']:'${orderId}'` });
-    const pi = res.data[0];
+    const pi = await this.find(orderId);
     if (!pi) return null;
     if (pi.status === 'succeeded') return { status: 'succeeded', reference: pi.id };
     if (pi.status === 'canceled' || pi.status === 'requires_payment_method') {
       return { status: 'declined', reason: pi.last_payment_error?.message ?? pi.status };
     }
     return null;
+  }
+
+  async cancel(orderId: string): Promise<'canceled' | 'not_found'> {
+    const pi = await this.find(orderId);
+    if (!pi) return 'not_found';
+    if (pi.status === 'canceled') return 'canceled';
+    // Stripe refuses to cancel a succeeded payment; that error propagates to the caller.
+    await this.stripe.paymentIntents.cancel(pi.id);
+    return 'canceled';
+  }
+
+  private async find(orderId: string): Promise<Stripe.PaymentIntent | undefined> {
+    const res = await this.stripe.paymentIntents.search({ query: `metadata['orderId']:'${orderId}'` });
+    return res.data[0];
   }
 }
 
