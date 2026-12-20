@@ -102,20 +102,30 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
       paymentMethod,
     });
 
+    // Only the caller whose status change wins does the follow-up work. If another
+    // path (the reconciler) settled the order first, answer with what it decided.
+    const won =
+      charge.status === 'succeeded'
+        ? await markPaid(deps, { orderId, eventId, session, seatIds, reference: charge.reference })
+        : await markFailed(deps, { orderId, eventId, reason: charge.reason, seatIds });
+    const settled = won
+      ? charge.status === 'succeeded'
+        ? { status: 'paid' as const, reference: charge.reference }
+        : { status: 'failed' as const, reason: charge.reason }
+      : await readSettled(db, orderId);
+
     let response: StoredResponse;
-    if (charge.status === 'succeeded') {
-      await markPaid(deps, { orderId, eventId, session, seatIds, reference: charge.reference });
+    if (settled.status === 'paid') {
       metrics.checkouts.inc({ result: 'paid' });
       response = {
         statusCode: 201,
-        body: { orderId, status: 'paid', seatIds, ...price, paymentReference: charge.reference },
+        body: { orderId, status: 'paid', seatIds, ...price, paymentReference: settled.reference },
       };
     } else {
-      await markFailed(deps, { orderId, eventId, reason: charge.reason, seatIds });
       metrics.checkouts.inc({ result: 'declined' });
       response = {
         statusCode: 402,
-        body: { error: { code: 'payment_declined', message: charge.reason }, orderId, status: 'failed' },
+        body: { error: { code: 'payment_declined', message: settled.reason }, orderId, status: 'failed' },
       };
     }
     await idempotency.complete(session, idempotencyKey, response);
@@ -138,31 +148,61 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
   }
 }
 
+/** The outcome another path already recorded for an order this caller failed to settle. */
+async function readSettled(
+  db: Db,
+  orderId: string,
+): Promise<{ status: 'paid'; reference: string } | { status: 'failed'; reason: string }> {
+  const { rows } = await db.query<{ status: string; payment_ref: string | null; failure_reason: string | null }>(
+    'SELECT status, payment_ref, failure_reason FROM orders WHERE id = $1',
+    [orderId],
+  );
+  const o = rows[0];
+  if (o?.status === 'paid') return { status: 'paid', reference: o.payment_ref ?? '' };
+  if (o?.status === 'failed') return { status: 'failed', reason: o.failure_reason ?? 'Payment failed' };
+  // Still pending means the status change itself did not happen; let the caller treat it as unknown.
+  throw new Error(`order ${orderId} is still pending after a lost status change`);
+}
+
+/**
+ * pending → paid. Returns false, and does nothing else, if the order was no longer
+ * pending (another instance or the reconciler settled it first).
+ */
 export async function markPaid(
   deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics'>,
   o: { orderId: string; eventId: string; session: string; seatIds: string[]; reference: string },
-): Promise<void> {
-  await deps.db.query(
-    `UPDATE orders SET status = 'paid', payment_ref = $2, updated_at = now() WHERE id = $1 AND status = 'pending'`,
+): Promise<boolean> {
+  const { rowCount } = await deps.db.query(
+    `UPDATE orders SET status = 'paid', payment_ref = $2, updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING id`,
     [o.orderId, o.reference],
   );
+  if (!rowCount) return false;
   await deps.holds.commitSold(o.eventId, o.session, o.seatIds);
   await deps.room.release(o.eventId, o.session, 60); // free the slot for the next person in line, after a short grace
   deps.metrics.ticketsSold.inc(o.seatIds.length);
+  return true;
 }
 
+/**
+ * pending → failed. The status changes first; only if that wins are the order's
+ * seats released. Returns false, and changes nothing, if the order was no longer
+ * pending: a paid order's seats and sold set are never touched.
+ */
 export async function markFailed(
   deps: Pick<CheckoutDeps, 'db' | 'holds'>,
   o: { orderId: string; eventId: string; reason: string; seatIds: string[] },
-): Promise<void> {
+): Promise<boolean> {
   // Deleting order_seats frees the UNIQUE slots; the buyer's Redis holds are
   // still in place, so they can retry with another card without losing seats.
-  await withTx(deps.db, async (tx) => {
-    await tx.query('DELETE FROM order_seats WHERE order_id = $1', [o.orderId]);
-    await tx.query(
-      `UPDATE orders SET status = 'failed', failure_reason = $2, updated_at = now() WHERE id = $1 AND status = 'pending'`,
+  const won = await withTx(deps.db, async (tx) => {
+    const { rowCount } = await tx.query(
+      `UPDATE orders SET status = 'failed', failure_reason = $2, updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING id`,
       [o.orderId, o.reason],
     );
+    if (!rowCount) return false;
+    await tx.query('DELETE FROM order_seats WHERE order_id = $1', [o.orderId]);
+    return true;
   });
-  await deps.holds.unmarkSold(o.eventId, o.seatIds);
+  if (won) await deps.holds.unmarkSold(o.eventId, o.seatIds);
+  return won;
 }
