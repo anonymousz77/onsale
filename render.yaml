@@ -7,7 +7,7 @@ services:
     plan: free
     dockerfilePath: apps/api/Dockerfile
     dockerContext: .
-    healthCheckPath: /health
+    healthCheckPath: /livez
     envVars:
       - key: NODE_ENV
         value: production
