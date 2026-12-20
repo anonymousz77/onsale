@@ -122,7 +122,7 @@ exactly the behaviour worth testing:
   and a stuck order is settled even when nobody is using the site.
 
 ```bash
-npm test          # 53 API integration tests + 8 web unit tests
+npm test          # 57 API integration tests + 8 web unit tests
 ```
 
 ## Try it
