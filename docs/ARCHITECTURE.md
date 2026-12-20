@@ -98,6 +98,10 @@ The idempotency record has three states: absent, `in_progress`, `completed`.
 The request hash covers what the client sent (event, seats, payment method), not server
 state, so a retry after success still matches.
 
+The next step for payments (a `payments` table, one audited status-change function,
+Stripe webhooks, an outbox and signed tickets) is designed in
+[design/payments.md](design/payments.md).
+
 ## Pricing
 
 All amounts are integer cents. Fees are computed per ticket (12% service fee rounded
