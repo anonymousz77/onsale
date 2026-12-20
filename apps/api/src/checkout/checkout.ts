@@ -105,10 +105,13 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
 
     // Only the caller whose status change wins does the follow-up work. If another
     // path (the reconciler) settled the order first, answer with what it decided.
-    const won =
+    // The money has moved at this point, so a momentarily busy pool or Redis must not
+    // turn a charged order into an error: retry the settle a couple of times first.
+    const won = await retrySettle(() =>
       charge.status === 'succeeded'
-        ? await markPaid(deps, { orderId, eventId, session, seatIds, reference: charge.reference })
-        : await markFailed(deps, { orderId, eventId, reason: charge.reason, seatIds });
+        ? markPaid(deps, { orderId: orderId!, eventId, session, seatIds, reference: charge.reference })
+        : markFailed(deps, { orderId: orderId!, eventId, reason: charge.reason, seatIds }),
+    );
     const settled = won
       ? charge.status === 'succeeded'
         ? { status: 'paid' as const, reference: charge.reference }
@@ -146,6 +149,24 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
     throw err;
   } finally {
     stop();
+  }
+}
+
+const SETTLE_RETRY_DELAYS_MS = [200, 800];
+
+/**
+ * Settling is safe to repeat: the status change only happens from 'pending', and an
+ * attempt that lost (because an earlier attempt already won) reads back the outcome.
+ */
+async function retrySettle(settle: () => Promise<boolean>): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await settle();
+    } catch (err) {
+      const delay = SETTLE_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined) throw err; // out of retries: the reconciler settles it later
+      await new Promise((r) => setTimeout(r, delay));
+    }
   }
 }
 

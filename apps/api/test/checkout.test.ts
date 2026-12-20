@@ -111,6 +111,27 @@ describe('checkout', () => {
     expect(retry.statusCode).toBe(201);
   });
 
+  it('a charged order is still recorded as paid when the pool is briefly too busy to settle it', async () => {
+    const seats = await firstSeats(ctx, 1);
+    await admitDirectly(ctx, 'alice');
+    await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
+    let failures = 0;
+    const busyDb = Object.create(ctx.db) as typeof ctx.db;
+    busyDb.query = ((text: unknown, ...rest: unknown[]) => {
+      if (typeof text === 'string' && text.includes("SET status = 'paid'") && failures++ === 0) {
+        return Promise.reject(new Error('timeout exceeded when trying to connect'));
+      }
+      return (ctx.db.query as (...a: unknown[]) => unknown)(text, ...rest);
+    }) as typeof ctx.db.query;
+    const res = await checkout(
+      { ...ctx.services, db: busyDb },
+      { eventId: ctx.eventId, session: 'alice', idempotencyKey: randomUUID(), seatIds: seats, paymentMethod: 'pm_card_visa' },
+    );
+    expect(res.statusCode).toBe(201);
+    const { rows } = await ctx.db.query('SELECT status FROM orders');
+    expect(rows).toEqual([{ status: 'paid' }]);
+  });
+
   it('sells held seats and marks them sold', async () => {
     const seats = await firstSeats(ctx, 2);
     await admitDirectly(ctx, 'alice');
