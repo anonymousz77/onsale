@@ -13,7 +13,7 @@ design would change for a production onsale.
 Redis is never the only thing standing between a buyer and a double sale. If Redis
 were flushed mid-onsale: queue positions and carts would be lost (buyers re-queue), the
 sold set is rebuilt from Postgres on the next read, and any checkout racing for a seat
-that is already sold hits the `UNIQUE (event_id, seat_id)` constraint.
+that is already sold hits the `UNIQUE (seat_id)` constraint.
 
 ## Request path budget
 

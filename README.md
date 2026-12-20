@@ -61,7 +61,7 @@ flowchart LR
     B -->|hold seats| H
     B -->|pay| C[Checkout]
     C -->|1 claim key| I[(Idempotency keys)]
-    C -->|2 insert order + seats| P[(Postgres<br/>UNIQUE event_id, seat_id)]
+    C -->|2 insert order + seats| P[(Postgres<br/>UNIQUE seat_id)]
     C -->|3 charge, keyed by order| PSP[Payment provider]
     R[Reconciler] -->|settle pending orders| PSP
     C -->|4 mark sold| S
@@ -86,7 +86,7 @@ the scripts stay valid on Redis Cluster.
 
 1. Claim the `Idempotency-Key`. A retry with the same key replays the stored response.
 2. Verify the holds and extend them so they can't expire mid-payment.
-3. Insert the order and its seats. `UNIQUE (event_id, seat_id)` is the last line of
+3. Insert the order and its seats. `UNIQUE (seat_id)` is the last line of
    defence: even if Redis were wrong, Postgres rejects a second sale.
 4. Charge, using the order id as the provider's idempotency key.
 5. Mark the order paid (seats become sold) or failed (the buyer keeps their hold and
