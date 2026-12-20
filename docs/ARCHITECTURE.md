@@ -33,7 +33,7 @@ size of the queue or the venue. The counts below are measured, not estimated
 | Seat map | 0 | built once per instance and cached |
 | Hold 2 seats | 14 | active-slot check, sold-set check, one script touching only the requested seats and the buyer's old cart |
 | Checkout | 12 | active-slot check, a script that extends the holds while payment runs, a script that marks the seats sold and releases the holds |
-| Stats | 7 per second at most | one shared snapshot per second per instance, also cached at the CDN for 1 s |
+| Stats | 8 per second at most | one shared snapshot per second per instance (queue, sales, seat states, running crowd), also cached at the CDN for 1 s |
 | Event details | 0 | cached in memory for 60 s and at the CDN for 30 s |
 
 A waiting buyer polls every 2 s (about 4.5 commands a second) and a shopping buyer
@@ -136,7 +136,9 @@ choices:
 - **Nothing spends commands while the site is idle.** No admission loop, no lock
   renewals, no maintenance timer.
 - **The crowd simulator is capped**: 300 buyers a run, one run per 5 minutes and one per
-  day. A 300-buyer run costs about 11.5K commands.
+  day. A 300-buyer run costs about 11.5K commands. A run lives in the function instance that
+  started it, so it is also recorded in Redis (`q:{event}:crowd`): any instance can show
+  it on Live ops, refuse a second run, or stop it with a reset.
 - **Rate limiting uses an in-memory store** (`RATE_LIMIT_STORE=memory`, the Vercel
   default). Limits apply per function instance, which is enough for a demo and saves
   several commands per request.

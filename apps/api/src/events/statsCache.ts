@@ -58,7 +58,7 @@ export class StatsCache {
       queue,
       sales: { ...sales, capacity: seats.length, held },
       simulator: {
-        activeBots: this.s.simulator.activeBots,
+        activeBots: await this.s.simulator.activeFor(eventId),
         enabled: this.s.config.DEMO_MODE,
         maxBots: this.s.config.SIMULATOR_MAX_BOTS,
       },

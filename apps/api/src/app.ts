@@ -57,7 +57,13 @@ declare module 'fastify' {
   }
 }
 
-export function createServices(config: Config, db: Db, redis: Redis, log: CrowdSimulatorLog, payments?: PaymentProvider): Services {
+export function createServices(
+  config: Config,
+  db: Db,
+  redis: Redis,
+  log: CrowdSimulatorLog,
+  payments?: PaymentProvider,
+): Services {
   const metrics = createMetrics();
   const room = new WaitingRoom(redis, {
     admitRatePerSec: config.ADMIT_RATE_PER_SEC,
@@ -78,10 +84,28 @@ export function createServices(config: Config, db: Db, redis: Redis, log: CrowdS
         })
       : new MockPaymentProvider());
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
-  const simulator = new CrowdSimulator({ db, holds, room, payments: provider, idempotency, metrics, events, seatMap }, log);
+  const simulator = new CrowdSimulator(
+    { db, redis, holds, room, payments: provider, idempotency, metrics, events, seatMap },
+    log,
+  );
   const stats = new StatsCache({ config, events, room, seatMap, simulator });
   const background = createBackground(log);
-  return { config, db, redis, metrics, room, tokens, holds, events, seatMap, stats, idempotency, payments: provider, simulator, background };
+  return {
+    config,
+    db,
+    redis,
+    metrics,
+    room,
+    tokens,
+    holds,
+    events,
+    seatMap,
+    stats,
+    idempotency,
+    payments: provider,
+    simulator,
+    background,
+  };
 }
 
 type CrowdSimulatorLog = { error: (o: object, msg: string) => void };
@@ -121,10 +145,28 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
-  // Serverless has no timer: busy routes start maintenance after their response instead.
+  // Behind a proxy with nothing trusted, every visitor has the proxy's address and shares
+  // one rate-limit bucket. Say so once, rather than silently throttling the whole audience.
+  if (!config.TRUST_PROXY && !config.CLIENT_IP_HEADER) {
+    let warned = false;
+    app.addHook('onRequest', async (req) => {
+      if (warned || !req.headers['x-forwarded-for']) return;
+      warned = true;
+      app.log.warn(
+        'Requests carry X-Forwarded-For but no proxy is trusted, so every client shares the rate limit of the proxy address. ' +
+          'Set TRUST_PROXY to your proxy addresses, or CLIENT_IP_HEADER to the header your platform sets.',
+      );
+    });
+  }
+
+  // Serverless has no timer: busy routes start maintenance alongside their response instead.
+  // onSend, not onResponse: waitUntil must be called while the request is still in flight,
+  // or Vercel may suspend the function before the work finishes. The work itself runs in
+  // the background, so the response isn't delayed.
   const triggerMaintenance = createMaintenanceTrigger(services);
-  app.addHook('onResponse', async (req) => {
+  app.addHook('onSend', async (req, _reply, payload) => {
     if (req.routeOptions.config?.triggersMaintenance) triggerMaintenance();
+    return payload;
   });
 
   await app.register(helmet, {
@@ -168,7 +210,8 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
   await app.register(swaggerUi, {
     routePrefix: '/docs',
     staticCSP: true,
-    transformStaticCSP: (header) => header.replace(/style-src ([^;]*)/, (m, v: string) => (v.includes("'unsafe-inline'") ? m : `${m} 'unsafe-inline'`)),
+    transformStaticCSP: (header) =>
+      header.replace(/style-src ([^;]*)/, (m, v: string) => (v.includes("'unsafe-inline'") ? m : `${m} 'unsafe-inline'`)),
   });
 
   app.addHook('onResponse', async (req, reply) => {

@@ -8,6 +8,8 @@ import { Redis } from 'ioredis';
 export const keys = {
   waiting: (e: string) => `q:{${e}}:waiting`,
   lastAdmitAt: (e: string) => `q:{${e}}:lastAdmitAt`,
+  /** The running crowd: "<runId> <bots left>". Under q:{e}: so a reset clears it. */
+  crowd: (e: string) => `q:{${e}}:crowd`,
   active: (e: string) => `q:{${e}}:active`,
   stats: (e: string) => `q:{${e}}:stats`,
   claimed: (e: string) => `q:{${e}}:claimed`,

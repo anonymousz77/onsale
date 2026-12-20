@@ -23,7 +23,9 @@ const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? 
 
 /** Constant-time comparison, so response timing can't reveal how much of a secret matched. */
 function bearerMatches(header: string | undefined, secret: string): boolean {
-  const given = createHash('sha256').update(bearer(header) ?? '').digest();
+  const given = createHash('sha256')
+    .update(bearer(header) ?? '')
+    .digest();
   const expected = createHash('sha256').update(secret).digest();
   return timingSafeEqual(given, expected);
 }
@@ -49,12 +51,16 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get('/health', { schema: { hide: true } }, readiness);
 
   // Called by the scheduled GitHub Action, so maintenance still runs when nobody visits.
-  app.post('/internal/maintenance', { schema: { hide: true }, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
-    if (!s.config.MAINTENANCE_TOKEN || !bearerMatches(req.headers.authorization, s.config.MAINTENANCE_TOKEN)) {
-      throw new AppError(401, 'maintenance_token_required', 'A valid maintenance token is required.');
-    }
-    return runMaintenance(s);
-  });
+  app.post(
+    '/internal/maintenance',
+    { schema: { hide: true }, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      if (!s.config.MAINTENANCE_TOKEN || !bearerMatches(req.headers.authorization, s.config.MAINTENANCE_TOKEN)) {
+        throw new AppError(401, 'maintenance_token_required', 'A valid maintenance token is required.');
+      }
+      return runMaintenance(s);
+    },
+  );
 
   app.get('/metrics', { schema: { hide: true }, config: { rateLimit: false } }, async (req, reply) => {
     if (s.config.METRICS_TOKEN && !bearerMatches(req.headers.authorization, s.config.METRICS_TOKEN)) {
@@ -331,7 +337,8 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
         throw new AppError(409, 'sold_out', 'This onsale is sold out. Reset it to release a new crowd.');
       }
       await claimSimulatorRun(s.redis, s.config);
-      if (s.simulator.activeBots > 0) throw new AppError(409, 'simulator_running', 'A crowd is already on its way. Watch it sell out first.');
+      if (await s.simulator.isRunning(eventId))
+        throw new AppError(409, 'simulator_running', 'A crowd is already on its way. Watch it sell out first.');
       const spawned = await s.simulator.spawn(eventId, Math.min(req.body.bots, s.config.SIMULATOR_MAX_BOTS));
       if (spawned === 0) throw new AppError(409, 'sold_out', 'This onsale is sold out. Reset it to release a new crowd.');
       // The bots run after the response; on Vercel waitUntil keeps the function alive for them.
