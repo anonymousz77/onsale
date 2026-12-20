@@ -1,7 +1,8 @@
 import { NavLink, Outlet } from 'react-router';
 import { WarmUpGate } from './WarmUpGate';
 
-export const REPO_URL = 'https://github.com/Tariqali13/onsale';
+export const REPO_URL = 'https://github.com/anonymousz77/onsale';
+const UPSTREAM_URL = 'https://github.com/Tariqali13/onsale';
 
 export function Layout() {
   return (
@@ -30,7 +31,7 @@ export function Layout() {
       <footer className="footer">
         <span>A demo of a high-traffic ticket onsale. The band, venue and payments are not real.</span>
         <span>
-          Built by <a href="https://tariqali.dev">Tariq Ali</a>
+          Based on <a href={UPSTREAM_URL}>onsale</a> by <a href="https://tariqali.dev">Tariq Ali</a> · Extended by Lakshya Jain
         </span>
       </footer>
     </div>

@@ -104,7 +104,7 @@ Netlify (web). Two choices exist only because of that:
 - Rate limiting uses an in-memory store (`RATE_LIMIT_STORE=memory`), which is correct for
   a single instance and saves a Redis call per request.
 
-## What I'd change for a real onsale
+## What would change for a real onsale
 
 - **Queue in front of the origin.** Run the waiting room at the CDN edge (e.g. a Worker
   plus a durable store) so queued buyers never reach the API at all.
