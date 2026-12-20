@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { buildApp } from '../src/app.js';
 import { createRedis, keys } from '../src/lib/redis.js';
 import { loadConfig } from '../src/config.js';
-import { reset, setup, type TestContext } from './helpers.js';
+import { admitNow, reset, setup, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
 let app: FastifyInstance;
@@ -22,9 +22,8 @@ beforeEach(() => reset(ctx));
 async function enterStore(): Promise<{ queueToken: string; token: string }> {
   const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
   expect(join.statusCode).toBe(200);
-  const { queueToken, state } = join.json();
-  expect(state).toBe('waiting');
-  await ctx.services.room.admit(ctx.eventId, 1000);
+  const { queueToken } = join.json();
+  await admitNow(ctx);
   const status = await app.inject({ url: `/events/${ctx.eventId}/queue/status`, headers: { authorization: `Bearer ${queueToken}` } });
   const body = status.json();
   expect(body.state).toBe('admitted');
@@ -32,6 +31,16 @@ async function enterStore(): Promise<{ queueToken: string; token: string }> {
 }
 
 describe('HTTP API', () => {
+  it('polling the queue admits buyers by itself, with no background loop', async () => {
+    const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
+    const { queueToken } = join.json();
+    const status = await app.inject({
+      url: `/events/${ctx.eventId}/queue/status`,
+      headers: { authorization: `Bearer ${queueToken}` },
+    });
+    expect(status.json().state).toBe('admitted');
+  });
+
   it('50 concurrent /stats calls run the sales query once, and the response is CDN-cacheable', async () => {
     const spy = vi.spyOn(ctx.services.events, 'salesSummary');
     try {

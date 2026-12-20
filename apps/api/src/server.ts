@@ -6,7 +6,6 @@ import { seedDemo } from './db/seed.js';
 import { ensureDatabase, ensureRedis, StartupError } from './db/preflight.js';
 import { createRedis } from './lib/redis.js';
 import { buildApp, createServices } from './app.js';
-import { startAdmitter } from './queue/admitter.js';
 import { startMaintenance } from './maintenance.js';
 
 loadEnvFiles();
@@ -47,24 +46,6 @@ const bootLog = { error: (o: object, msg: string) => console.error(msg, o) };
 const services = createServices(config, db, redis, bootLog);
 const app = await buildApp(services);
 
-// Track buyer-facing traffic so background work can sleep when nobody is here.
-let lastActivity = Date.now();
-app.addHook('onRequest', async (req) => {
-  if (req.url.startsWith('/events/')) lastActivity = Date.now();
-});
-const isIdle = () => Date.now() - lastActivity > 60_000 && services.simulator.activeBots === 0;
-
-const stopAdmitter = config.RUN_ADMITTER
-  ? startAdmitter({
-      redis,
-      room: services.room,
-      listOpenEvents: () => services.events.listOpenEvents(),
-      onAdmitted: (_e, n) => services.metrics.queueAdmitted.inc(n),
-      log: app.log,
-      isIdle,
-    })
-  : async () => undefined;
-
 // Settle stuck orders and purge old keys whenever there is work, busy or not.
 const stopMaintenance = startMaintenance(services, { log: app.log });
 
@@ -85,7 +66,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     deadline.unref();
     // Stop taking requests and drain in-flight ones while background work winds down.
     services.simulator.stop();
-    await Promise.all([app.close(), stopMaintenance(), stopAdmitter()]);
+    await Promise.all([app.close(), stopMaintenance()]);
     await Promise.allSettled([db.end(), redis.quit()]);
     process.exit(0);
   });

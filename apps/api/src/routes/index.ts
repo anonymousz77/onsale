@@ -10,6 +10,7 @@ import { checkout } from '../checkout/checkout.js';
 import { resetEvent } from '../events/reset.js';
 import { MAX_CACHED_EVENTS } from '../events/eventsRepo.js';
 import { setBounded } from '../lib/bounded.js';
+import { admitIfDue } from '../queue/admission.js';
 
 const EventParams = z.object({ eventId: z.uuid() });
 
@@ -147,6 +148,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       const sessionId = prior && prior.eventId === eventId ? prior.session : WaitingRoom.newSessionId();
       const result = await s.room.join(eventId, sessionId);
       if (result === 'joined') s.metrics.queueJoins.inc();
+      await admitIfDue(s, eventId);
       const queueToken = await s.tokens.issueQueue({ session: sessionId, eventId });
       return { queueToken, ...(await s.room.status(eventId, sessionId)) };
     },
@@ -170,6 +172,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       const claims = await s.tokens.verifyQueue(token);
       if (claims.eventId !== eventId) throw new AppError(403, 'wrong_event', 'This queue token is for a different event.');
       const sessionId = claims.session;
+      await admitIfDue(s, eventId);
       const status = await s.room.status(eventId, sessionId);
       if (status.state !== 'admitted') {
         // Tell waiting buyers the truth as soon as every seat is sold, rather than letting them wait for nothing.
