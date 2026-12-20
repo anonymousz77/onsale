@@ -31,6 +31,20 @@ async function enterStore(): Promise<{ sessionId: string; token: string }> {
 }
 
 describe('HTTP API', () => {
+  it('rate limits by the real client address: forged X-Forwarded-For values share one limit', async () => {
+    const limited = await buildApp({ ...ctx.services, config: { ...ctx.config, RATE_LIMIT_ENABLED: true, RATE_LIMIT_PER_MIN: 5 } });
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const res = await limited.inject({ url: `/events/${ctx.eventId}`, headers: { 'x-forwarded-for': `203.0.113.${i}` } });
+        codes.push(res.statusCode);
+      }
+      expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
+    } finally {
+      await limited.close();
+    }
+  });
+
   it('reports not ready (503) when Redis is down, while /livez stays 200', async () => {
     const deadRedis = createRedis('redis://127.0.0.1:1'); // nothing listens on port 1
     deadRedis.on('error', () => undefined);

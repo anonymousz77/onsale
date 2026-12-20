@@ -54,6 +54,20 @@ const EnvSchema = z.object({
     .transform((v) => v === 'true'),
   /** 'redis' shares limits across instances; 'memory' saves Redis commands on single-instance free-tier deploys. */
   RATE_LIMIT_STORE: z.enum(['redis', 'memory']).default('redis'),
+  /** Requests per client per minute. */
+  RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(300),
+  /**
+   * Addresses of the reverse proxies in front of the API whose X-Forwarded-For to trust:
+   * comma-separated IPs, CIDRs or proxy-addr names (e.g. "loopback, 10.0.0.0/8"). Unset
+   * (default) trusts none, so a client can't pick its own address by sending the header.
+   * (A bare hop count is not offered: it can't verify who sent the header.)
+   */
+  TRUST_PROXY: z.string().trim().min(1).optional(),
+  /**
+   * A header the platform sets to the real client address, used instead of the socket
+   * address. Defaults to Vercel's x-real-ip when running on Vercel; unset elsewhere.
+   */
+  CLIENT_IP_HEADER: z.string().toLowerCase().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   // Timeouts: a slow dependency must fail a request, never hang it (or a shutdown) forever.
@@ -84,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
   const cfg = parsed.data;
+  if (!cfg.CLIENT_IP_HEADER && env.VERCEL === '1') cfg.CLIENT_IP_HEADER = 'x-real-ip';
   if (cfg.NODE_ENV === 'production' && cfg.ACCESS_TOKEN_SECRET.startsWith('dev-only')) {
     throw new Error('ACCESS_TOKEN_SECRET must be set in production');
   }
