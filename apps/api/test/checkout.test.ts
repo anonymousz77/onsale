@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkout, markFailed } from '../src/checkout/checkout.js';
 import { reconcilePending } from '../src/checkout/reconciler.js';
+import { IdempotencyStore } from '../src/checkout/idempotency.js';
 import type { ChargeRequest, ChargeResult, PaymentProvider } from '../src/payments/provider.js';
 import { admitDirectly, firstSeats, reset, setup, type TestContext } from './helpers.js';
 
@@ -73,6 +74,31 @@ describe('checkout', () => {
     );
     expect(rows[0]).toEqual({ status: 'paid', seats: 2 });
     expect([...(await ctx.services.holds.states(ctx.eventId, seats)).values()]).toEqual(['sold', 'sold']);
+  });
+
+  it('if recording the order on the idempotency key fails, no order is left behind and the key can be retried', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await admitDirectly(ctx, 'alice');
+    await ctx.services.holds.hold(ctx.eventId, 'alice', seats);
+    class FlakyAttach extends IdempotencyStore {
+      override async attachOrder(): Promise<void> {
+        throw new Error('connection reset while attaching the order');
+      }
+    }
+    const input = {
+      eventId: ctx.eventId,
+      session: 'alice',
+      idempotencyKey: randomUUID(),
+      seatIds: seats,
+      paymentMethod: 'pm_card_visa',
+    };
+
+    await expect(checkout({ ...ctx.services, idempotency: new FlakyAttach(ctx.db) }, input)).rejects.toThrow('attaching');
+
+    const { rows } = await ctx.db.query('SELECT count(*)::int AS n FROM orders');
+    expect(rows[0].n).toBe(0);
+    const retry = await checkout(ctx.services, input);
+    expect(retry.statusCode).toBe(201);
   });
 
   it('sells held seats and marks them sold', async () => {
