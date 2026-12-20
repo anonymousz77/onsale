@@ -17,5 +17,5 @@ COPY --from=build /repo/apps/api/migrations ./migrations
 COPY --from=build /repo/apps/api/package.json ./
 USER node
 EXPOSE 4000
-HEALTHCHECK --interval=10s --timeout=3s CMD wget -qO- http://localhost:4000/health || exit 1
+HEALTHCHECK --interval=10s --timeout=3s CMD wget -qO- http://localhost:4000/livez || exit 1
 CMD ["node", "dist/server.js"]

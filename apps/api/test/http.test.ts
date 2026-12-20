@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { createRedis } from '../src/lib/redis.js';
 import { reset, setup, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
@@ -30,6 +31,22 @@ async function enterStore(): Promise<{ sessionId: string; token: string }> {
 }
 
 describe('HTTP API', () => {
+  it('reports not ready (503) when Redis is down, while /livez stays 200', async () => {
+    const deadRedis = createRedis('redis://127.0.0.1:1'); // nothing listens on port 1
+    deadRedis.on('error', () => undefined);
+    const broken = await buildApp({ ...ctx.services, redis: deadRedis });
+    try {
+      const health = await broken.inject({ url: '/health' });
+      expect(health.statusCode).toBe(503);
+      expect(health.json()).toMatchObject({ ok: false, db: true, redis: false });
+      expect((await broken.inject({ url: '/readyz' })).statusCode).toBe(503);
+      expect((await broken.inject({ url: '/livez' })).statusCode).toBe(200);
+    } finally {
+      await broken.close();
+      deadRedis.disconnect();
+    }
+  });
+
   it('lets the web app call every method it uses cross-origin (CORS preflight)', async () => {
     // The web app is served from a different origin than the API, so browsers send a
     // preflight for each non-simple request. app.inject skips CORS, so test it explicitly.
