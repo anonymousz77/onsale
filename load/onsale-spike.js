@@ -23,6 +23,11 @@ const EVENT = __ENV.EVENT || 'midnight-signal-live';
 const BUYERS = Number(__ENV.BUYERS || 2000);
 const LANDING = Number(__ENV.LANDING || 0);
 const LANDING_SECONDS = Number(__ENV.LANDING_SECONDS || 90);
+// Multiplies every latency budget. Shared CI runners are noisy (p95 swings 5x between
+// identical runs), so the CI smoke test only gates on gross regressions; the error-rate
+// threshold and the sales audit stay strict everywhere.
+const BUDGET_SCALE = Number(__ENV.LATENCY_BUDGET_SCALE || 1);
+const p95Under = (ms) => [`p(95)<${ms * BUDGET_SCALE}`];
 
 const scenarios = {
   onsale_spike: {
@@ -48,12 +53,12 @@ export const options = {
     // 409 (seat taken) and 402 (declined) are expected business outcomes, not failures.
     'http_req_failed{expected:no}': ['rate<0.01'],
     // Budgets for a single API process sharing 2 vCPUs with Postgres, Redis and k6 itself.
-    'http_req_duration{op:hold}': ['p(95)<250'],
-    'http_req_duration{op:availability}': ['p(95)<250'],
-    'http_req_duration{op:queue_status}': ['p(95)<250'],
+    'http_req_duration{op:hold}': p95Under(250),
+    'http_req_duration{op:availability}': p95Under(250),
+    'http_req_duration{op:queue_status}': p95Under(250),
     // Includes ~150ms of simulated payment-provider latency.
-    'http_req_duration{op:checkout}': ['p(95)<800'],
-    ...(LANDING > 0 ? { 'http_req_duration{op:stats}': ['p(95)<250'], 'http_req_duration{op:event}': ['p(95)<250'] } : {}),
+    'http_req_duration{op:checkout}': p95Under(800),
+    ...(LANDING > 0 ? { 'http_req_duration{op:stats}': p95Under(250), 'http_req_duration{op:event}': p95Under(250) } : {}),
   },
 };
 
