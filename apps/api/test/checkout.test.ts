@@ -247,6 +247,37 @@ describe('checkout', () => {
         await stop();
       }
     });
+
+    it('stopping maintenance does not wait for a long reconcile run to finish every order', async () => {
+      for (let i = 0; i < 3; i++) {
+        await ctx.db.query(
+          `INSERT INTO orders (event_id, session_id, subtotal_cents, fees_cents, total_cents, created_at)
+           VALUES ($1, $2, 0, 0, 0, now() - interval '5 minutes')`,
+          [ctx.eventId, `slow_${i}`],
+        );
+      }
+      let lookups = 0;
+      const slow: PaymentProvider = {
+        name: 'slow',
+        charge: () => Promise.reject(new Error('not used')),
+        lookup: async () => {
+          lookups++;
+          await new Promise((r) => setTimeout(r, 1000)); // a slow provider API
+          return null;
+        },
+        cancel: async () => 'not_found',
+      };
+      const stop = startMaintenance(
+        { ...ctx.services, payments: slow },
+        { intervalMs: 20, log: { info: () => undefined, error: () => undefined } },
+      );
+      await expect.poll(() => lookups, { timeout: 2000 }).toBe(1);
+
+      const started = Date.now();
+      await stop();
+      expect(Date.now() - started).toBeLessThan(1500); // finishes the order in hand, skips the rest
+      expect(lookups).toBe(1);
+    });
   });
 });
 

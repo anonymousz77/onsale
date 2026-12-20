@@ -26,6 +26,7 @@ export interface MaintenanceResult {
  */
 export async function runMaintenance(
   s: Pick<Services, 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics'>,
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<MaintenanceResult> {
   const outcome = await withRedisLock(s.redis, keys.maintenanceLock(), LOCK_TTL_MS, async () => {
     const result: MaintenanceResult = { ran: true };
@@ -35,8 +36,8 @@ export async function runMaintenance(
        ) AS stale`,
       [STALE_AFTER_SEC],
     );
-    if (rows[0]?.stale) result.reconciled = await reconcilePending(s);
-    if ((await s.redis.set(keys.purgeGate(), '1', 'PX', PURGE_EVERY_MS, 'NX')) === 'OK') {
+    if (rows[0]?.stale) result.reconciled = await reconcilePending(s, { signal });
+    if (!signal?.aborted && (await s.redis.set(keys.purgeGate(), '1', 'PX', PURGE_EVERY_MS, 'NX')) === 'OK') {
       result.purgedKeys = await s.idempotency.purgeOlderThan(24);
     }
     return result;
@@ -51,16 +52,18 @@ interface MaintenanceLog {
 
 /**
  * Run maintenance on a timer, for long-running Node servers. Never overlaps itself
- * on this instance. Returns a stop function that waits for an in-flight run.
+ * on this instance. Returns a stop function: it stops the timer and tells an in-flight
+ * run to stop after the order it is working on, then waits for that.
  */
 export function startMaintenance(
   s: Parameters<typeof runMaintenance>[0],
   { intervalMs = 30_000, log }: { intervalMs?: number; log: MaintenanceLog },
 ): () => Promise<void> {
   let inFlight: Promise<void> | null = null;
+  const stopping = new AbortController();
   const timer = setInterval(() => {
     if (inFlight) return;
-    inFlight = runMaintenance(s)
+    inFlight = runMaintenance(s, { signal: stopping.signal })
       .then((r) => {
         if (r.reconciled && (r.reconciled.paid || r.reconciled.failed)) log.info(r.reconciled, 'maintenance settled orders');
       })
@@ -71,6 +74,7 @@ export function startMaintenance(
   }, intervalMs);
   return async () => {
     clearInterval(timer);
+    stopping.abort();
     await inFlight;
   };
 }

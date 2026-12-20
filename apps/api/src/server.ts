@@ -83,10 +83,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.exit(1);
     }, config.SHUTDOWN_TIMEOUT_MS);
     deadline.unref();
-    await stopMaintenance();
+    // Stop taking requests and drain in-flight ones while background work winds down.
     services.simulator.stop();
-    await stopAdmitter();
-    await app.close();
+    await Promise.all([app.close(), stopMaintenance(), stopAdmitter()]);
     await Promise.allSettled([db.end(), redis.quit()]);
     process.exit(0);
   });
