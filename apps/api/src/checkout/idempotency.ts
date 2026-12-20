@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Db } from '../db/pool.js';
+import type { Db, Tx } from '../db/pool.js';
 import { AppError } from '../lib/errors.js';
 
 export interface StoredResponse {
@@ -51,8 +51,13 @@ export class IdempotencyStore {
     return { kind: 'replay', response: { statusCode: row.response_code!, body: row.response_body } };
   }
 
-  async attachOrder(session: string, key: string, orderId: string): Promise<void> {
-    await this.db.query('UPDATE idempotency_keys SET order_id = $3 WHERE key = $1 AND session_id = $2', [key, session, orderId]);
+  /**
+   * Record which order this key created. Pass the order's transaction so the order,
+   * its seats and this link commit together: a key is never left in progress
+   * without an order, and an order never exists without its key.
+   */
+  async attachOrder(session: string, key: string, orderId: string, q: Db | Tx = this.db): Promise<void> {
+    await q.query('UPDATE idempotency_keys SET order_id = $3 WHERE key = $1 AND session_id = $2', [key, session, orderId]);
   }
 
   async complete(session: string, key: string, response: StoredResponse): Promise<void> {
