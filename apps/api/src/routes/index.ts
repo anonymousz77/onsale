@@ -13,6 +13,8 @@ import { setBounded } from '../lib/bounded.js';
 import { admitIfDue } from '../queue/admission.js';
 import { claimSimulatorRun } from '../sim/simulatorGate.js';
 import { runMaintenance } from '../maintenance.js';
+import { handleStripeEvent } from '../payments/webhooks.js';
+import Stripe from 'stripe';
 
 /** A simulator run stops after this long, well inside a 300 s Vercel function. */
 const SIMULATOR_RUN_LIMIT_MS = 120_000;
@@ -34,6 +36,33 @@ const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.stri
 export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   const app = fastify.withTypeProvider<ZodTypeProvider>();
   const guard = requireAccess(s);
+
+  // ---- Stripe webhooks (docs/design/payments.md, section 5) -------------------
+
+  const webhookSecret = s.config.STRIPE_WEBHOOK_SECRET;
+  if (s.config.PAYMENT_PROVIDER === 'stripe' && webhookSecret) {
+    await fastify.register(async (scope) => {
+      // The signature covers the exact bytes Stripe sent, so this route keeps the raw body.
+      scope.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+      scope.post(
+        '/webhooks/stripe',
+        // Stripe's addresses aren't ours to rate limit; the signature is this route's protection.
+        { schema: { hide: true }, config: { rateLimit: false } },
+        async (req) => {
+          const signature = req.headers['stripe-signature'];
+          let event: Stripe.Event;
+          try {
+            if (typeof signature !== 'string' || !Buffer.isBuffer(req.body)) throw new Error('missing signature or body');
+            event = Stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
+          } catch {
+            throw new AppError(400, 'invalid_signature', 'The webhook signature could not be verified.');
+          }
+          const outcome = await handleStripeEvent({ ...s, log: req.log }, event);
+          return { received: true, outcome };
+        },
+      );
+    });
+  }
 
   // Liveness: the process is up and serving. Never touches a dependency, so a slow
   // database can't get a healthy process restarted.

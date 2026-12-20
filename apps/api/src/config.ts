@@ -57,6 +57,8 @@ const EnvSchema = z.object({
   /** 'mock' needs no account and is used by the public demo; 'stripe' uses PaymentIntents in test mode. */
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).default('mock'),
   STRIPE_SECRET_KEY: z.string().optional(),
+  /** Signing secret of the Stripe webhook endpoint (whsec_…). The webhook route exists only when it is set. */
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
 
   /**
    * Public demo behaviour: anyone may release simulated buyers, reset a sold-out onsale,

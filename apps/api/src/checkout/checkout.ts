@@ -245,7 +245,10 @@ export async function markFailed(
  * buyer's slot goes to the next person in line after a short grace. For failed: the
  * seats are unmarked; the buyer's holds stay, so they can retry with another card.
  */
-async function applyEffects(deps: Partial<Pick<CheckoutDeps, 'room' | 'metrics'>> & Pick<CheckoutDeps, 'holds'>, e: Effects) {
+export async function applyEffects(
+  deps: Partial<Pick<CheckoutDeps, 'room' | 'metrics'>> & Pick<CheckoutDeps, 'holds'>,
+  e: Effects,
+) {
   if (e.status === 'paid') {
     await deps.holds.commitSold(e.eventId, e.session, e.seatIds);
     await deps.room?.release(e.eventId, e.session, 60);
