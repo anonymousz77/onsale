@@ -1,68 +1,93 @@
 import Stripe from 'stripe';
 
-export interface ChargeRequest {
-  /** Our order id. Also used as the provider idempotency key, so a retried charge can never double-bill. */
+/** A payment as recorded in the `payments` table: the provider is told only this. */
+export interface PaymentRecord {
   orderId: string;
+  /** Null only between our insert and the provider's create returning. */
+  providerRef: string | null;
+  /** Opaque payment method reference from the client (a Stripe test PaymentMethod id, or a mock token). */
+  method: string;
+  status: 'created' | 'confirming' | 'succeeded' | 'failed' | 'canceled';
   amountCents: number;
   currency: string;
-  /** Opaque payment method reference from the client (a Stripe test PaymentMethod id, or a mock token). */
-  paymentMethod: string;
 }
 
-export type ChargeResult =
-  | { status: 'succeeded'; reference: string }
-  | { status: 'declined'; reason: string };
+export type ChargeResult = { status: 'succeeded'; reference: string } | { status: 'declined'; reason: string };
 
+/** What the provider says about a payment now. `unconfirmed`: created, never confirmed. Null: still deciding. */
+export type RetrieveResult = ChargeResult | { status: 'unconfirmed' } | null;
+
+/**
+ * Two-step charging (docs/design/payments.md, section 4): create without confirming,
+ * save the reference, then confirm. Every method is safe to repeat.
+ */
 export interface PaymentProvider {
   readonly name: string;
-  charge(req: ChargeRequest): Promise<ChargeResult>;
-  /** Used by the reconciler to settle orders whose outcome is unknown (e.g. process crashed mid-charge). */
-  lookup(orderId: string): Promise<ChargeResult | null>;
+  /** Create the payment without charging. Keyed on the order id, so a replay returns the same payment. */
+  create(p: PaymentRecord): Promise<{ reference: string }>;
+  /** Charge. Throws when the outcome is unknown (network error, still processing): the order stays pending. */
+  confirm(p: PaymentRecord & { providerRef: string }): Promise<ChargeResult>;
+  /** Look the payment up by its reference. Strongly consistent. */
+  retrieve(p: PaymentRecord & { providerRef: string }): Promise<RetrieveResult>;
   /**
-   * Make sure an order's payment can never succeed. Resolves 'canceled' when a payment
-   * existed and is now canceled, 'not_found' when none was ever created. Throws when
-   * the payment can't be canceled (for example it already succeeded), so the caller
-   * keeps the order pending and looks again.
+   * Make sure the payment can never succeed. Resolves 'canceled', or 'not_found' when
+   * there is no reference. Throws when it can't be canceled (for example it already
+   * succeeded), so the caller keeps the order pending and looks again.
    */
-  cancel(orderId: string): Promise<'canceled' | 'not_found'>;
+  cancel(p: PaymentRecord): Promise<'canceled' | 'not_found'>;
 }
 
 /**
- * Deterministic provider for local dev, tests and the public demo.
+ * Deterministic provider for local dev, tests and the public demo. Stateless: every
+ * answer comes from the payment record alone, so any server instance gives the same one.
  * Mirrors Stripe's test PaymentMethod ids so the frontend works with either provider:
  *   pm_card_visa                  → succeeds
  *   pm_card_chargeDeclined        → declined
  *   pm_card_visa_slow             → succeeds after a delay (exercise timeouts/UX)
  * No card numbers are ever collected.
+ *
+ * One difference from Stripe: after a crash between the `confirming` update and confirm,
+ * it assumes confirm ran. Crash-window tests use a stubbed Stripe client instead.
  */
 export class MockPaymentProvider implements PaymentProvider {
   readonly name = 'mock';
-  private readonly results = new Map<string, ChargeResult>();
 
   constructor(private readonly latencyMs = 150) {}
 
-  async charge(req: ChargeRequest): Promise<ChargeResult> {
-    const prior = this.results.get(req.orderId);
-    if (prior) return prior; // idempotent, like a real provider keyed on orderId
-    await sleep(req.paymentMethod === 'pm_card_visa_slow' ? 2500 : this.latencyMs);
-    const result: ChargeResult =
-      req.paymentMethod === 'pm_card_chargeDeclined'
-        ? { status: 'declined', reason: 'Your card was declined.' }
-        : { status: 'succeeded', reference: `mock_pi_${req.orderId.slice(0, 8)}` };
-    this.results.set(req.orderId, result);
-    return result;
+  async create(p: PaymentRecord): Promise<{ reference: string }> {
+    return { reference: `mock_pi_${p.orderId}` };
   }
 
-  async lookup(orderId: string): Promise<ChargeResult | null> {
-    return this.results.get(orderId) ?? null;
+  async confirm(p: PaymentRecord & { providerRef: string }): Promise<ChargeResult> {
+    if (p.status !== 'confirming') throw new Error(`payment for order ${p.orderId} is ${p.status}, not confirming`);
+    await sleep(p.method === 'pm_card_visa_slow' ? 2500 : this.latencyMs);
+    return MockPaymentProvider.outcome(p);
   }
 
-  async cancel(orderId: string): Promise<'canceled' | 'not_found'> {
-    const prior = this.results.get(orderId);
-    if (prior?.status === 'succeeded') throw new Error(`payment for order ${orderId} already succeeded`);
-    // Remember the cancellation so a late charge for this order can't succeed afterwards.
-    this.results.set(orderId, { status: 'declined', reason: 'Payment canceled' });
-    return prior ? 'canceled' : 'not_found';
+  async retrieve(p: PaymentRecord & { providerRef: string }): Promise<RetrieveResult> {
+    switch (p.status) {
+      case 'created':
+        return { status: 'unconfirmed' };
+      case 'confirming':
+        return MockPaymentProvider.outcome(p);
+      case 'succeeded':
+        return { status: 'succeeded', reference: p.providerRef };
+      case 'failed':
+        return { status: 'declined', reason: 'Your card was declined.' };
+      case 'canceled':
+        return { status: 'declined', reason: 'Payment canceled' };
+    }
+  }
+
+  async cancel(p: PaymentRecord): Promise<'canceled' | 'not_found'> {
+    if (p.status === 'succeeded') throw new Error(`payment for order ${p.orderId} already succeeded`);
+    return p.providerRef ? 'canceled' : 'not_found';
+  }
+
+  private static outcome(p: PaymentRecord & { providerRef: string }): ChargeResult {
+    return p.method === 'pm_card_chargeDeclined'
+      ? { status: 'declined', reason: 'Your card was declined.' }
+      : { status: 'succeeded', reference: p.providerRef };
   }
 }
 
@@ -77,23 +102,29 @@ export class StripePaymentProvider implements PaymentProvider {
     client?: Stripe,
     { timeoutMs = 10_000, maxNetworkRetries = 2 }: { timeoutMs?: number; maxNetworkRetries?: number } = {},
   ) {
-    // Retries are safe: every create carries an idempotency key, and reads are idempotent.
+    // Retries are safe: every create carries an idempotency key, and the rest act on one intent by id.
     this.stripe = client ?? new Stripe(secretKey, { timeout: timeoutMs, maxNetworkRetries });
   }
 
-  async charge(req: ChargeRequest): Promise<ChargeResult> {
+  async create(p: PaymentRecord): Promise<{ reference: string }> {
+    // The same key and the same parameters on a replay return the saved PaymentIntent.
+    const pi = await this.stripe.paymentIntents.create(
+      {
+        amount: p.amountCents,
+        currency: p.currency,
+        payment_method: p.method.replace(/_slow$/, ''),
+        confirm: false,
+        automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
+        metadata: { orderId: p.orderId },
+      },
+      { idempotencyKey: `order-${p.orderId}` },
+    );
+    return { reference: pi.id };
+  }
+
+  async confirm(p: PaymentRecord & { providerRef: string }): Promise<ChargeResult> {
     try {
-      const pi = await this.stripe.paymentIntents.create(
-        {
-          amount: req.amountCents,
-          currency: req.currency,
-          payment_method: req.paymentMethod.replace(/_slow$/, ''),
-          confirm: true,
-          automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
-          metadata: { orderId: req.orderId },
-        },
-        { idempotencyKey: `order-${req.orderId}` },
-      );
+      const pi = await this.stripe.paymentIntents.confirm(p.providerRef);
       if (pi.status === 'succeeded') return { status: 'succeeded', reference: pi.id };
       // The bank hasn't decided yet: the outcome is unknown, not a decline. Throwing keeps
       // the order pending for the reconciler, so a late success is never thrown away.
@@ -105,35 +136,28 @@ export class StripePaymentProvider implements PaymentProvider {
       if (pi.status !== 'canceled') await this.stripe.paymentIntents.cancel(pi.id);
       return { status: 'declined', reason: `Payment ${pi.status.replace(/_/g, ' ')}` };
     } catch (err) {
-      if (err instanceof Stripe.errors.StripeCardError) {
-        return { status: 'declined', reason: err.message };
-      }
-      throw err; // network / 5xx: surface as unknown, reconciler will settle it
+      if (err instanceof Stripe.errors.StripeCardError) return { status: 'declined', reason: err.message };
+      throw err; // network / 5xx: unknown, the reconciler settles it
     }
   }
 
-  async lookup(orderId: string): Promise<ChargeResult | null> {
-    const pi = await this.find(orderId);
-    if (!pi) return null;
+  async retrieve(p: PaymentRecord & { providerRef: string }): Promise<RetrieveResult> {
+    const pi = await this.stripe.paymentIntents.retrieve(p.providerRef);
     if (pi.status === 'succeeded') return { status: 'succeeded', reference: pi.id };
     if (pi.status === 'canceled' || pi.status === 'requires_payment_method') {
-      return { status: 'declined', reason: pi.last_payment_error?.message ?? pi.status };
+      return { status: 'declined', reason: pi.last_payment_error?.message ?? pi.status.replace(/_/g, ' ') };
     }
+    if (pi.status === 'requires_confirmation') return { status: 'unconfirmed' };
     return null;
   }
 
-  async cancel(orderId: string): Promise<'canceled' | 'not_found'> {
-    const pi = await this.find(orderId);
-    if (!pi) return 'not_found';
+  async cancel(p: PaymentRecord): Promise<'canceled' | 'not_found'> {
+    if (!p.providerRef) return 'not_found';
+    const pi = await this.stripe.paymentIntents.retrieve(p.providerRef);
     if (pi.status === 'canceled') return 'canceled';
     // Stripe refuses to cancel a succeeded payment; that error propagates to the caller.
     await this.stripe.paymentIntents.cancel(pi.id);
     return 'canceled';
-  }
-
-  private async find(orderId: string): Promise<Stripe.PaymentIntent | undefined> {
-    const res = await this.stripe.paymentIntents.search({ query: `metadata['orderId']:'${orderId}'` });
-    return res.data[0];
   }
 }
 

@@ -8,6 +8,8 @@ import type { Metrics } from '../lib/metrics.js';
 import { hashRequest, type IdempotencyStore, type StoredResponse } from './idempotency.js';
 import { priceSeats } from './pricing.js';
 import { transition, type Effects } from './transition.js';
+import { insertPayment, saveReference, startConfirming } from '../payments/paymentsRepo.js';
+import type { ChargeResult, PaymentRecord } from '../payments/provider.js';
 
 /** Extra time holds get while payment is in flight, so they can't expire mid-charge. */
 const PAYMENT_GRACE_SEC = 120;
@@ -74,6 +76,7 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
     if (seats.length !== seatIds.length) throw new AppError(400, 'invalid_seats', 'One or more seats do not exist');
     const price = priceSeats(seats.map((s) => s.price_cents));
 
+    let payment!: PaymentRecord;
     try {
       orderId = await withTx(db, async (tx) => {
         const { rows } = await tx.query<{ id: string }>(
@@ -88,6 +91,12 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
           seatIds,
         ]);
         await idempotency.attachOrder(session, idempotencyKey, id, tx);
+        payment = await insertPayment(tx, {
+          orderId: id,
+          provider: deps.payments.name,
+          method: paymentMethod,
+          amountCents: price.totalCents,
+        });
         return id;
       });
     } catch (err) {
@@ -98,21 +107,30 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
       throw err;
     }
 
-    const charge = await deps.payments.charge({
-      orderId,
-      amountCents: price.totalCents,
-      currency: 'usd',
-      paymentMethod,
-    });
+    // Create without charging, save the reference, then confirm (docs/design/payments.md).
+    // A crash between any two steps leaves a pending order the reconciler can finish.
+    const { reference } = await deps.payments.create(payment);
+    await saveReference(db, orderId, reference);
+
+    let charge: ChargeResult;
+    const confirming = await startConfirming(db, orderId);
+    if (confirming) {
+      charge = await deps.payments.confirm({ ...payment, providerRef: reference, status: 'confirming' });
+    } else {
+      // The reconciler claimed this payment as never confirmed and is canceling it, so it
+      // must not be confirmed now. Fail the order (whoever wins, the outcome is the same).
+      charge = { status: 'declined', reason: 'Payment was canceled' };
+    }
+    const id = orderId;
 
     // Only the caller whose status change wins does the follow-up work. If another
     // path (the reconciler) settled the order first, answer with what it decided.
-    // The money has moved at this point, so a momentarily busy pool or Redis must not
-    // turn a charged order into an error: retry the settle a couple of times first.
+    // The money may have moved at this point, so a momentarily busy pool or Redis must
+    // not turn a charged order into an error: retry the settle a couple of times first.
     const won = await retrySettle(() =>
       charge.status === 'succeeded'
-        ? markPaid(deps, { orderId: orderId!, reference: charge.reference })
-        : markFailed(deps, { orderId: orderId!, reason: charge.reason }),
+        ? markPaid(deps, { orderId: id, reference: charge.reference })
+        : markFailed(deps, { orderId: id, reason: charge.reason, paymentStatus: confirming ? 'failed' : 'canceled' }),
     );
     const settled = won
       ? charge.status === 'succeeded'
@@ -177,12 +195,12 @@ async function readSettled(
   db: Db,
   orderId: string,
 ): Promise<{ status: 'paid'; reference: string } | { status: 'failed'; reason: string }> {
-  const { rows } = await db.query<{ status: string; payment_ref: string | null; failure_reason: string | null }>(
-    'SELECT status, payment_ref, failure_reason FROM orders WHERE id = $1',
+  const { rows } = await db.query<{ status: string; provider_ref: string | null; failure_reason: string | null }>(
+    'SELECT o.status, p.provider_ref, o.failure_reason FROM orders o LEFT JOIN payments p ON p.order_id = o.id WHERE o.id = $1',
     [orderId],
   );
   const o = rows[0];
-  if (o?.status === 'paid') return { status: 'paid', reference: o.payment_ref ?? '' };
+  if (o?.status === 'paid') return { status: 'paid', reference: o.provider_ref ?? '' };
   if (o?.status === 'failed') return { status: 'failed', reason: o.failure_reason ?? 'Payment failed' };
   // Still pending means the status change itself did not happen; let the caller treat it as unknown.
   throw new Error(`order ${orderId} is still pending after a lost status change`);

@@ -48,17 +48,18 @@ export async function transition(
     total_cents: number;
   }>(
     `UPDATE orders
-        SET status = $3, failure_reason = $4, payment_ref = COALESCE($5, payment_ref), updated_at = now()
+        SET status = $3, failure_reason = $4, updated_at = now()
       WHERE id = $1 AND status = $2
       RETURNING event_id, session_id, subtotal_cents, fees_cents, total_cents`,
-    [orderId, from, to, to === 'failed' ? reason : null, opts.paymentRef ?? null],
+    [orderId, from, to, to === 'failed' ? reason : null],
   );
   const order = rows[0];
   if (!order) return null;
 
   const payment = await tx.query<{ provider_ref: string | null }>(
-    'UPDATE payments SET status = $2, updated_at = now() WHERE order_id = $1 RETURNING provider_ref',
-    [orderId, opts.paymentStatus],
+    `UPDATE payments SET status = $2, provider_ref = COALESCE(provider_ref, $3), updated_at = now()
+      WHERE order_id = $1 RETURNING provider_ref`,
+    [orderId, opts.paymentStatus, opts.paymentRef ?? null],
   );
   await tx.query('INSERT INTO order_events (order_id, from_status, to_status, reason) VALUES ($1, $2, $3, $4)', [
     orderId,

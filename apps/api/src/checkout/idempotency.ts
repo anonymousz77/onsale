@@ -82,7 +82,9 @@ export class IdempotencyStore {
   }
 
   async purgeOlderThan(hours: number): Promise<number> {
-    const res = await this.db.query(`DELETE FROM idempotency_keys WHERE created_at < now() - make_interval(hours => $1)`, [hours]);
+    const res = await this.db.query(`DELETE FROM idempotency_keys WHERE created_at < now() - make_interval(hours => $1)`, [
+      hours,
+    ]);
     return res.rowCount ?? 0;
   }
 }
