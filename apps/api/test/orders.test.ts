@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/buildApp.js';
 import { admitNow, firstSeats, reset, setup, type TestContext } from './helpers.js';
 
 let ctx: TestContext;

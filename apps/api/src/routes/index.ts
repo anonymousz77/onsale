@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { requireAccess, type Services } from '../app.js';
+import { requireAccess, type Services } from '../buildApp.js';
 import { AppError } from '../lib/errors.js';
 import { WaitingRoom } from '../queue/waitingRoom.js';
 import { allInPrice } from '../checkout/pricing.js';

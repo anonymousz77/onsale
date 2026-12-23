@@ -1,4 +1,4 @@
-import type { Services } from './app.js';
+import type { Services } from './buildApp.js';
 import { reconcilePending, STALE_AFTER_SEC } from './checkout/reconciler.js';
 import { withRedisLock } from './lib/lock.js';
 import { keys } from './lib/redis.js';
