@@ -118,7 +118,7 @@ export function createServices(
     { db, redis, holds, room, payments: provider, idempotency, metrics, events, seatMap, outbox },
     log,
   );
-  const stats = new StatsCache({ config, events, room, seatMap, simulator });
+  const stats = new StatsCache({ config, events, room, seatMap, simulator, redis });
   return {
     config,
     db,
