@@ -1,10 +1,16 @@
+import { useEffect } from 'react';
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router';
 import { NotFound } from './NotFound';
+import { reportError } from '../lib/monitoring';
 
 /** Shown when a screen throws while rendering or loading, instead of a blank page. */
 export function RouteError() {
   const error = useRouteError();
-  if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
+  const notFound = isRouteErrorResponse(error) && error.status === 404;
+  useEffect(() => {
+    if (!notFound) reportError(error);
+  }, [error, notFound]);
+  if (notFound) return <NotFound />;
   return (
     <div className="center-msg">
       <div>

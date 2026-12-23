@@ -18,6 +18,9 @@ import '@fontsource/big-shoulders-display/900';
 import '@fontsource/atkinson-hyperlegible/400';
 import '@fontsource/atkinson-hyperlegible/700';
 import './styles.css';
+import { initMonitoring } from './lib/monitoring';
+
+initMonitoring();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
