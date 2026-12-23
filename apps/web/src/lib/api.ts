@@ -45,7 +45,15 @@ export type QueueStatus =
   | { state: 'unknown' };
 
 export interface Stats {
-  queue: { waiting: number; active: number; joined: number; admitted: number; abandoned: number; admitRatePerSec: number; maxActive: number };
+  queue: {
+    waiting: number;
+    active: number;
+    joined: number;
+    admitted: number;
+    abandoned: number;
+    admitRatePerSec: number;
+    maxActive: number;
+  };
   sales: {
     paidOrders: number;
     failedOrders: number;
@@ -68,6 +76,23 @@ export interface PaidOrder {
   feesCents: number;
   totalCents: number;
   paymentReference: string;
+  /** Reads this order later with api.order(). */
+  orderToken: string;
+}
+
+export interface OrderView {
+  orderId: string;
+  eventId: string;
+  status: 'pending' | 'paid' | 'failed';
+  seats: { id: string; section: string; row: string; number: number }[];
+  subtotalCents: number;
+  feesCents: number;
+  totalCents: number;
+  failureReason: string | null;
+  createdAt: string;
+  tickets: { seatId: string; code: string }[];
+  ticketsPending: boolean;
+  ticketsFailed: boolean;
 }
 
 export type PaymentMethod = 'pm_card_visa' | 'pm_card_chargeDeclined' | 'pm_card_visa_slow';
@@ -107,7 +132,12 @@ async function request<T>(path: string, init: RequestInit & { token?: string; id
   }
   if (!res.ok) {
     const err = body?.error ?? {};
-    throw new ApiError(res.status, err.code ?? 'error', err.message ?? `Request failed (${res.status})`, err as Record<string, unknown>);
+    throw new ApiError(
+      res.status,
+      err.code ?? 'error',
+      err.message ?? `Request failed (${res.status})`,
+      err as Record<string, unknown>,
+    );
   }
   return body as T;
 }
@@ -138,6 +168,8 @@ export const api = {
       body: JSON.stringify({ seatIds }),
       token,
     }),
+  /** An order and its tickets, read with the token checkout returned. */
+  order: (orderId: string, orderToken: string) => request<OrderView>(`/orders/${orderId}`, { token: orderToken }),
   checkout: (eventId: string, token: string, idempotencyKey: string, seatIds: string[], paymentMethod: PaymentMethod) =>
     request<PaidOrder>(`/events/${eventId}/checkout`, {
       method: 'POST',

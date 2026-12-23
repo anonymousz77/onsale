@@ -44,6 +44,8 @@ export interface Services {
   stats: StatsCache;
   idempotency: IdempotencyStore;
   payments: PaymentProvider;
+  /** The same provider with a short timeout and no retries, for settling inside a buyer's request. */
+  lookupPayments: PaymentProvider;
   simulator: CrowdSimulator;
   /** Signs and verifies ticket codes. */
   tickets: TicketCodes;
@@ -89,6 +91,11 @@ export function createServices(
           maxNetworkRetries: config.STRIPE_MAX_NETWORK_RETRIES,
         })
       : new MockPaymentProvider());
+  const lookupPayments =
+    payments ??
+    (config.PAYMENT_PROVIDER === 'stripe'
+      ? new StripePaymentProvider(config.STRIPE_SECRET_KEY!, undefined, { timeoutMs: 5_000, maxNetworkRetries: 0 })
+      : provider);
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
   const background = createBackground(log);
   const tickets = new TicketCodes(config.TICKET_SIGNING_KEY);
@@ -111,6 +118,7 @@ export function createServices(
     stats,
     idempotency,
     payments: provider,
+    lookupPayments,
     simulator,
     tickets,
     outbox,
@@ -210,6 +218,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
         securitySchemes: {
           accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           queueToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          orderToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
         },
       },
     },
