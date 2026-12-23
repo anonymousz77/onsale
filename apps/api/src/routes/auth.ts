@@ -77,6 +77,50 @@ export async function registerAuthRoutes(fastify: FastifyInstance, s: Services) 
   );
 
   app.get(
+    '/me/orders',
+    {
+      preHandler: user,
+      schema: { tags: ['auth'], summary: "The current user's orders, newest first (at most 50).", security: [{ userToken: [] }] },
+    },
+    async (req, reply) => {
+      const { rows } = await s.db.query<{
+        id: string;
+        event_id: string;
+        status: string;
+        created_at: Date;
+        total_cents: number;
+        seats: { id: string; section: string; row: string; number: number }[];
+        ticket_count: number;
+      }>(
+        `SELECT o.id, o.event_id, o.status, o.created_at, o.total_cents,
+                COALESCE(json_agg(json_build_object('id', st.id, 'section', st.section, 'row', st.row_label, 'number', st.seat_number)
+                         ORDER BY st.section, st.row_label, st.seat_number) FILTER (WHERE st.id IS NOT NULL), '[]') AS seats,
+                (SELECT count(*)::int FROM tickets t WHERE t.order_id = o.id) AS ticket_count
+           FROM orders o
+           LEFT JOIN order_seats os ON os.order_id = o.id
+           LEFT JOIN seats st ON st.id = os.seat_id
+          WHERE o.user_id = $1
+          GROUP BY o.id
+          ORDER BY o.created_at DESC
+          LIMIT 50`,
+        [req.user!.id],
+      );
+      reply.header('cache-control', 'no-store');
+      return {
+        orders: rows.map((r) => ({
+          orderId: r.id,
+          eventId: r.event_id,
+          status: r.status,
+          createdAt: r.created_at.toISOString(),
+          totalCents: r.total_cents,
+          seats: r.seats,
+          ticketCount: r.ticket_count,
+        })),
+      };
+    },
+  );
+
+  app.get(
     '/me',
     { preHandler: user, schema: { tags: ['auth'], summary: 'The current user.', security: [{ userToken: [] }] } },
     async (req, reply) => reply.header('cache-control', 'no-store').send(await s.auth.user(req.user!)),

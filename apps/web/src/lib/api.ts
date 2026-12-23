@@ -95,6 +95,30 @@ export interface OrderView {
   ticketsFailed: boolean;
 }
 
+export interface User {
+  id: string;
+  email: string | null;
+  guest: boolean;
+  role: 'user' | 'admin';
+}
+
+export interface AuthSession {
+  user: User;
+  userAccessToken: string;
+  accessExpiresAt: number;
+  refreshToken: string;
+}
+
+export interface OrderSummary {
+  orderId: string;
+  eventId: string;
+  status: 'pending' | 'paid' | 'failed';
+  createdAt: string;
+  totalCents: number;
+  seats: { id: string; section: string; row: string; number: number }[];
+  ticketCount: number;
+}
+
 export type PaymentMethod = 'pm_card_visa' | 'pm_card_chargeDeclined' | 'pm_card_visa_slow';
 
 export class ApiError extends Error {
@@ -150,12 +174,24 @@ export const api = {
     request<{ seatIds: string[]; expiresAt: number | null }>(`/events/${eventId}/cart`, { token }),
   stats: (eventId: string) => request<Stats>(`/events/${eventId}/stats`),
 
-  /** Pass an earlier queue token to rejoin and keep your place. */
-  joinQueue: (eventId: string, queueToken?: string) =>
+  guest: () => request<AuthSession>('/auth/guest', { method: 'POST', body: '{}' }),
+  signup: (email: string, password: string, guestToken?: string) =>
+    request<AuthSession>('/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, guestToken }) }),
+  signin: (email: string, password: string, guestToken?: string) =>
+    request<AuthSession>('/auth/signin', { method: 'POST', body: JSON.stringify({ email, password, guestToken }) }),
+  refresh: (refreshToken: string) =>
+    request<AuthSession>('/auth/refresh', { method: 'POST', body: JSON.stringify({ refreshToken }) }),
+  signoutEverywhere: (userToken: string) =>
+    request<void>('/auth/signout-everywhere', { method: 'POST', body: '{}', token: userToken }),
+  me: (userToken: string) => request<User>('/me', { token: userToken }),
+  myOrders: (userToken: string) => request<{ orders: OrderSummary[] }>('/me/orders', { token: userToken }),
+
+  /** Joining again, from any tab, keeps the same place: the place belongs to the user. */
+  joinQueue: (eventId: string, userToken: string) =>
     request<{ queueToken: string } & QueueStatus>(`/events/${eventId}/queue`, {
       method: 'POST',
       body: '{}',
-      token: queueToken,
+      token: userToken,
     }),
   queueStatus: (eventId: string, queueToken: string) =>
     request<QueueStatus>(`/events/${eventId}/queue/status`, { token: queueToken }),

@@ -92,3 +92,10 @@ async function ensureDatabase(url: string) {
     await admin.end();
   }
 }
+
+/** A guest's user access token, for routes that need a user (joining the queue). */
+export async function guestToken(app: import('fastify').FastifyInstance): Promise<string> {
+  const ip = `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  const res = await app.inject({ method: 'POST', url: '/auth/guest', remoteAddress: ip });
+  return res.json().userAccessToken;
+}

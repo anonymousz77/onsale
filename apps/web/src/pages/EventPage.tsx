@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { formatDate, useEvent, useStats } from '../lib/hooks';
-import { loadSession, saveSession } from '../lib/session';
+import { saveSession } from '../lib/session';
+import { withUser } from '../lib/auth';
 import { REPO_URL } from '../components/Layout';
 
 export function EventPage() {
@@ -27,8 +28,7 @@ export function EventPage() {
     setJoining(true);
     setJoinError(null);
     try {
-      const existing = loadSession(event.id);
-      const res = await api.joinQueue(event.id, existing?.queueToken);
+      const res = await withUser((userToken) => api.joinQueue(event.id, userToken));
       saveSession({ eventId: event.id, queueToken: res.queueToken });
       navigate('/queue');
     } catch (err) {

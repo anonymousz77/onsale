@@ -2,9 +2,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { requireAccess, type Services } from '../buildApp.js';
+import { requireAccess, requireUser, type Services } from '../buildApp.js';
 import { AppError } from '../lib/errors.js';
-import { WaitingRoom } from '../queue/waitingRoom.js';
 import { allInPrice } from '../checkout/pricing.js';
 import { checkout } from '../checkout/checkout.js';
 import { resetEvent } from '../events/reset.js';
@@ -179,12 +178,14 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.post(
     '/events/:eventId/queue',
     {
+      preHandler: requireUser(s),
       config: { rateLimit: { max: 20, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['queue'],
         summary:
-          'Join the waiting room. Returns a signed queue token for polling. Send an earlier queue token ' +
-          'as a Bearer token to rejoin and keep your place.',
+          'Join the waiting room as the signed-in user or guest. Returns a signed queue token for polling. ' +
+          'Joining again, from any tab, keeps the same place.',
+        security: [{ userToken: [] }],
         params: EventParams,
         body: z.object({}).passthrough().default({}),
       },
@@ -192,10 +193,8 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     async (req) => {
       const { eventId } = req.params;
       await s.events.get(eventId); // 404 for unknown events
-      // The server always picks the session id. Rejoining reuses the one inside a valid token for this event.
-      const earlier = bearer(req.headers.authorization);
-      const prior = earlier ? await s.tokens.verifyQueue(earlier).catch(() => null) : null;
-      const sessionId = prior && prior.eventId === eventId ? prior.session : WaitingRoom.newSessionId();
+      // One place in line per user: the queue session is the user id.
+      const sessionId = req.user!.id;
       const result = await s.room.join(eventId, sessionId);
       if (result === 'joined') s.metrics.queueJoins.inc();
       await admitIfDue(s, eventId);
@@ -328,6 +327,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       const result = await checkout(s, {
         eventId: req.params.eventId,
         session: req.access!.session,
+        userId: req.access!.session,
         idempotencyKey: req.headers['idempotency-key'],
         seatIds: req.body.seatIds,
         paymentMethod: req.body.paymentMethod,
@@ -348,16 +348,26 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     {
       schema: {
         tags: ['checkout'],
-        summary: 'An order and its tickets. Authorize with the orderToken checkout returned.',
-        security: [{ orderToken: [] }],
+        summary: "An order and its tickets. Authorize with the orderToken checkout returned, or as the order's owner.",
+        security: [{ orderToken: [] }, { userToken: [] }],
         params: z.object({ orderId: z.uuid() }),
       },
     },
     async (req, reply) => {
       const token = bearer(req.headers.authorization);
-      if (!token) throw new AppError(401, 'invalid_order_token', 'This order link is invalid or has expired.');
-      const tokenOrder = await s.tokens.verifyOrder(token);
-      if (tokenOrder !== req.params.orderId) throw new AppError(403, 'forbidden', 'This token is for a different order.');
+      if (!token) throw new AppError(401, 'auth_required', 'Sign in, or open the order from the device you bought on.');
+      // The order token first; otherwise it must be the owner's user token (accounts.md, section 3.7).
+      const tokenOrder = await s.tokens.verifyOrder(token).catch(() => null);
+      if (tokenOrder !== null) {
+        if (tokenOrder !== req.params.orderId) throw new AppError(403, 'forbidden', 'This token is for a different order.');
+      } else {
+        const user = await s.auth.verifyAccess(token);
+        const { rows } = await s.db.query<{ user_id: string | null }>('SELECT user_id FROM orders WHERE id = $1', [
+          req.params.orderId,
+        ]);
+        if (!rows[0]) throw new AppError(404, 'order_not_found', 'This order no longer exists. The demo may have been reset.');
+        if (rows[0].user_id !== user.id) throw new AppError(403, 'forbidden', 'This order belongs to someone else.');
+      }
       reply.header('cache-control', 'no-store');
       return lookupOrder({ ...s, payments: s.lookupPayments }, req.params.orderId);
     },

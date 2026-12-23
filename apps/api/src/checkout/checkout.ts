@@ -22,6 +22,8 @@ export interface CheckoutInput {
   /** The seats the buyer believes they are paying for. Must all be held by this session. */
   seatIds: string[];
   paymentMethod: string;
+  /** The buyer's user id; null or absent for the crowd simulator's bots, which have no account. */
+  userId?: string | null;
 }
 
 export interface CheckoutDeps {
@@ -51,6 +53,7 @@ export interface CheckoutDeps {
 export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promise<StoredResponse> {
   const { db, holds, idempotency, metrics } = deps;
   const { eventId, session, idempotencyKey, paymentMethod } = input;
+  const userId = input.userId ?? null;
   const stop = metrics.checkoutDuration.startTimer();
 
   // Hash the request as sent (not server state), so a retry after success still matches and replays.
@@ -82,10 +85,12 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
     let payment!: PaymentRecord;
     try {
       orderId = await withTx(db, async (tx) => {
+        // A guest gets their row on their first order (docs/design/accounts.md, section 3.2).
+        if (userId) await tx.query('INSERT INTO users (id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
         const { rows } = await tx.query<{ id: string }>(
-          `INSERT INTO orders (event_id, session_id, subtotal_cents, fees_cents, total_cents)
-           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [eventId, session, price.subtotalCents, price.feesCents, price.totalCents],
+          `INSERT INTO orders (event_id, session_id, user_id, subtotal_cents, fees_cents, total_cents)
+           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+          [eventId, session, userId, price.subtotalCents, price.feesCents, price.totalCents],
         );
         const id = rows[0]!.id;
         await tx.query(`INSERT INTO order_seats (order_id, event_id, seat_id) SELECT $1, $2, unnest($3::uuid[])`, [

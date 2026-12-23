@@ -56,6 +56,7 @@ export const options = {
     'http_req_duration{op:hold}': p95Under(250),
     'http_req_duration{op:availability}': p95Under(250),
     'http_req_duration{op:queue_status}': p95Under(250),
+    'http_req_duration{op:auth_guest}': p95Under(250),
     // Includes ~150ms of simulated payment-provider latency.
     'http_req_duration{op:checkout}': p95Under(800),
     ...(LANDING > 0 ? { 'http_req_duration{op:stats}': p95Under(250), 'http_req_duration{op:event}': p95Under(250) } : {}),
@@ -81,8 +82,11 @@ export default function ({ eventId, catalog }) {
   // Arrivals are bursty: most buyers land in the first few seconds.
   sleep(Math.random() ** 3 * 10);
 
+  // Every buyer is a user; a guest costs one database-free request (docs/design/accounts.md).
+  const guest = http.post(`${API}/auth/guest`, '{}', { headers: JSON_HEADERS, tags: { op: 'auth_guest', expected: 'no' } });
+  check(guest, { 'became a guest': (r) => r.status === 201 });
   const join = http.post(`${API}/events/${eventId}/queue`, '{}', {
-    headers: JSON_HEADERS,
+    headers: { ...JSON_HEADERS, authorization: `Bearer ${guest.json('userAccessToken')}` },
     tags: { op: 'queue_join', expected: 'no' },
   });
   check(join, { 'joined queue': (r) => r.status === 200 });
