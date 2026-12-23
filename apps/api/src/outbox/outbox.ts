@@ -44,6 +44,18 @@ export class Outbox {
   }
 
   async drain({ limit = 20, aggregateId }: { limit?: number; aggregateId?: string } = {}): Promise<DrainResult> {
+    const result: DrainResult = { processed: 0, failed: 0, parked: 0 };
+    // A worker that died during a row's last allowed attempt never reached the catch below.
+    // Once its lease runs out, park the row here, so it is reported rather than lost.
+    const { rows: abandoned } = await this.deps.db.query<{ id: string; topic: string }>(
+      `UPDATE outbox SET available_at = 'infinity', last_error = COALESCE(last_error, 'worker stopped during the last attempt')
+        WHERE processed_at IS NULL AND attempts >= $1 AND available_at <= now()
+          AND ($2::uuid IS NULL OR aggregate_id = $2)
+        RETURNING id, topic`,
+      [MAX_ATTEMPTS, aggregateId ?? null],
+    );
+    for (const row of abandoned) this.parked(result, row, new Error('worker stopped during the last attempt'));
+
     const { rows } = await this.deps.db.query<Row>(
       `UPDATE outbox SET available_at = now() + make_interval(secs => $1), attempts = attempts + 1
         WHERE id IN (SELECT id FROM outbox
@@ -55,7 +67,6 @@ export class Outbox {
         RETURNING id, topic, aggregate_id, attempts`,
       [LEASE_SEC, MAX_ATTEMPTS, aggregateId ?? null, limit],
     );
-    const result: DrainResult = { processed: 0, failed: 0, parked: 0 };
     for (const row of rows) {
       try {
         await this.handle(row);
@@ -63,19 +74,25 @@ export class Outbox {
         result.processed++;
       } catch (err) {
         const message = (err as Error).message;
+        const park = row.attempts >= MAX_ATTEMPTS;
+        // A parked row's available_at is 'infinity': never claimed again, and easy to tell apart.
         await this.deps.db.query(
-          `UPDATE outbox SET last_error = $2, available_at = now() + make_interval(secs => $3) WHERE id = $1`,
-          [row.id, message, Math.min(2 ** row.attempts, MAX_BACKOFF_SEC)],
+          `UPDATE outbox SET last_error = $2,
+                  available_at = CASE WHEN $4 THEN 'infinity'::timestamptz ELSE now() + make_interval(secs => $3) END
+            WHERE id = $1`,
+          [row.id, message, Math.min(2 ** row.attempts, MAX_BACKOFF_SEC), park],
         );
         result.failed++;
-        if (row.attempts >= MAX_ATTEMPTS) {
-          result.parked++;
-          this.deps.onParked?.();
-          this.deps.log?.error({ outboxId: row.id, topic: row.topic, err }, 'outbox row parked after too many failures');
-        }
+        if (park) this.parked(result, row, err);
       }
     }
     return result;
+  }
+
+  private parked(result: DrainResult, row: { id: string; topic: string }, err: unknown): void {
+    result.parked++;
+    this.deps.onParked?.();
+    this.deps.log?.error({ outboxId: row.id, topic: row.topic, err }, 'outbox row parked after too many failures');
   }
 
   private async handle(row: Row): Promise<void> {
