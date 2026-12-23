@@ -11,6 +11,8 @@ const session = (guest: boolean) => ({
   accessExpiresAt: Date.now() + 15 * 60_000,
   refreshToken: 'refresh-1',
 });
+// The menus are their own chunk, loaded on the first press: the first test pays for importing it while the whole suite runs.
+const LOAD = { timeout: 8000 };
 const renderHeader = () => render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Header /> }])} />);
 
 afterEach(() => {
@@ -19,10 +21,10 @@ afterEach(() => {
 });
 
 describe('Header', () => {
-  it('names the page’s flag and opens all eighteen from its menu', async () => {
+  it('names the page’s flag and opens all eighteen from its menu', { timeout: 15_000 }, async () => {
     renderHeader();
     fireEvent.click(screen.getByRole('button', { name: /Flag P: what it means/ }));
-    expect(await screen.findByText('Flag P')).toBeInTheDocument();
+    expect(await screen.findByText('Flag P', undefined, LOAD)).toBeInTheDocument();
     expect(screen.getByText(/All persons should report on board/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'All the flags' }));
     const dialog = await screen.findByRole('dialog', { name: 'The flags' });
@@ -33,7 +35,7 @@ describe('Header', () => {
     localStorage.setItem('onsale.auth', JSON.stringify(session(true)));
     renderHeader();
     fireEvent.click(screen.getAllByRole('button', { name: /My tickets/ })[0]!);
-    expect(await screen.findByText('You’re a guest')).toBeInTheDocument();
+    expect(await screen.findByText('You’re a guest', undefined, LOAD)).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Save my account' })).toHaveAttribute('href', '/signup');
     expect(screen.getByRole('menuitem', { name: 'My tickets' })).toHaveAttribute('href', '/tickets');
     expect(screen.getByRole('menuitemcheckbox', { name: 'Sound' })).toHaveAttribute('aria-checked', 'false');
@@ -44,7 +46,7 @@ describe('Header', () => {
     localStorage.setItem('onsale.auth', JSON.stringify(session(false)));
     renderHeader();
     fireEvent.click(screen.getAllByRole('button', { name: /My tickets/ })[0]!);
-    expect(await screen.findByText('sam@example.com')).toBeInTheDocument();
+    expect(await screen.findByText('sam@example.com', undefined, LOAD)).toBeInTheDocument();
     expect(screen.getByText(USER)).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Sign out everywhere' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));

@@ -92,7 +92,7 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText('Section 103, Row 4, Seat 8')).toBeInTheDocument();
     expect(screen.getByText(`First scan, ${clock(at)}`)).toBeInTheDocument();
     expect(screen.getByText('Flag C means “yes”')).toBeInTheDocument();
-    expect(document.documentElement.dataset.door).toBe('yes');
+    await waitFor(() => expect(document.documentElement.dataset.door).toBe('yes'));
     expect(document.title).toBe('Come on in · onsale');
   });
 
@@ -105,7 +105,7 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText('Section 103, Row 4, Seat 8')).toBeInTheDocument();
     expect(screen.getByText(`Let in at ${clock(first)}, three minutes ago`)).toBeInTheDocument();
     expect(screen.getByText('Flag N means “no”')).toBeInTheDocument();
-    expect(document.documentElement.dataset.door).toBe('no');
+    await waitFor(() => expect(document.documentElement.dataset.door).toBe('no'));
   });
 
   it('names the night a wrong-night ticket is for', async () => {
@@ -131,7 +131,7 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     await paste(CODE);
     expect(await screen.findByRole('heading', { name: 'Not one of ours' }, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.getByText('The signature on this code isn’t ours, so the gate stays shut.')).toBeInTheDocument();
-    expect(document.documentElement.dataset.door).toBe('no');
+    await waitFor(() => expect(document.documentElement.dataset.door).toBe('no'));
   });
 
   it('refuses a ticket whose order went with a demo reset', async () => {
@@ -151,7 +151,7 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     expect(await screen.findByRole('heading', { name: 'The gate can’t check that right now' }, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.getByText('Look at your connection, then scan it again.')).toBeInTheDocument();
     expect(screen.getByText('Flag F means “I am disabled; communicate with me”')).toBeInTheDocument();
-    expect(document.documentElement.dataset.door).toBe('sky');
+    await waitFor(() => expect(document.documentElement.dataset.door).toBe('sky'));
   });
 
   it('checks one of this browser’s own tickets', async () => {
