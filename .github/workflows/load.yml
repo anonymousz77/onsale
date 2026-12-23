@@ -41,8 +41,8 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/onsale
       REDIS_URL: redis://localhost:6379
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -75,7 +75,7 @@ jobs:
         run: npm run verify:sales -w @onsale/api | tee verify-sales.txt
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: load-results
           path: |
