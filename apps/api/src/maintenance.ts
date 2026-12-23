@@ -35,7 +35,8 @@ export async function runMaintenance(
   s: Pick<
     Services,
     'config' | 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics' | 'events' | 'simulator' | 'outbox'
-  >,
+  > &
+    Partial<Pick<Services, 'log'>>,
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<MaintenanceResult> {
   const outcome = await withRedisLock(s.redis, keys.maintenanceLock(), LOCK_TTL_MS, async () => {
@@ -46,7 +47,7 @@ export async function runMaintenance(
        ) AS stale`,
       [STALE_AFTER_SEC],
     );
-    if (rows[0]?.stale) result.reconciled = await reconcilePending(s, { signal });
+    if (rows[0]?.stale) result.reconciled = await reconcilePending(s, { signal, log: s.log });
     // One indexed query when there is nothing to do.
     if (!signal?.aborted) result.outbox = await s.outbox.drain();
     if (!signal?.aborted && (await s.redis.set(keys.purgeGate(), '1', 'PX', PURGE_EVERY_MS, 'NX')) === 'OK') {

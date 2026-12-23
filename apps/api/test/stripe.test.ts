@@ -241,3 +241,46 @@ describe('the mock provider on serverless', () => {
     await expect(b.cancel({ ...record, status: 'succeeded' })).rejects.toThrow(/already succeeded/);
   });
 });
+
+describe('reconciling many orders', () => {
+  /** Two lost-response checkouts (money moved, response lost): pi_1 is alice's, the older one. */
+  async function twoStuckOrders() {
+    stripe.confirmMode = 'lose-response';
+    const seats = await firstSeats(ctx, 4);
+    for (const [i, who] of ['alice', 'bob'].entries()) {
+      const mine = seats.slice(i * 2, i * 2 + 2);
+      await admitDirectly(ctx, who);
+      await ctx.services.holds.hold(ctx.eventId, who, mine);
+      const input = {
+        eventId: ctx.eventId,
+        session: who,
+        idempotencyKey: randomUUID(),
+        seatIds: mine,
+        paymentMethod: 'pm_card_visa',
+      };
+      await expect(checkout(deps(), input)).rejects.toThrow(/socket hang up/);
+    }
+    await age(2);
+    await ctx.db.query(
+      `UPDATE orders SET created_at = created_at - interval '1 minute'
+        WHERE id = (SELECT order_id FROM payments WHERE provider_ref = 'pi_1')`,
+    );
+    const retrieve = stripe.client.paymentIntents.retrieve;
+    stripe.client.paymentIntents.retrieve = async (id: string) => {
+      if (id === 'pi_1') throw new Error('No such payment_intent: pi_1');
+      return retrieve(id);
+    };
+  }
+
+  it('one payment that cannot be looked up does not stop the others from settling', async () => {
+    await twoStuckOrders();
+    expect(await reconcilePending(deps())).toEqual({ paid: 1, failed: 0, unresolved: 1 });
+  });
+
+  it('maintenance still drains the outbox when a payment cannot be looked up', async () => {
+    await twoStuckOrders();
+    const { runMaintenance } = await import('../src/maintenance.js');
+    const result = await runMaintenance(deps() as unknown as Parameters<typeof runMaintenance>[0]);
+    expect(result).toMatchObject({ reconciled: { paid: 1, unresolved: 1 }, outbox: expect.any(Object) });
+  });
+});

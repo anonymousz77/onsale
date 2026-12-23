@@ -25,7 +25,7 @@ interface PendingRow {
  */
 export async function reconcilePending(
   deps: ReconcileDeps,
-  { signal }: { signal?: AbortSignal } = {},
+  { signal, log }: { signal?: AbortSignal; log?: { error: (o: object, m: string) => void } } = {},
 ): Promise<{ paid: number; failed: number; unresolved: number }> {
   const { rows } = await deps.db.query<PendingRow>(
     `SELECT o.id, EXTRACT(EPOCH FROM now() - o.created_at)::int AS age_sec,
@@ -41,7 +41,14 @@ export async function reconcilePending(
   const tally = { paid: 0, failed: 0, unresolved: 0 };
   for (const o of rows) {
     if (signal?.aborted) break; // shutting down: leave the rest for the next run or instance
-    tally[await reconcileOrder(deps, o)]++;
+    try {
+      tally[await reconcileOrder(deps, o)]++;
+    } catch (err) {
+      // One payment the provider can't answer for (a timeout, a deleted intent) must not
+      // hold up every order behind it, or the outbox drain that runs after us.
+      tally.unresolved++;
+      log?.error({ orderId: o.id, err }, 'could not reconcile order; will retry next run');
+    }
   }
   return tally;
 }

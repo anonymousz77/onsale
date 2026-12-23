@@ -53,6 +53,7 @@ export interface Services {
   outbox: Outbox;
   /** Run work after the response (waitUntil on Vercel). */
   background: Background;
+  log: CrowdSimulatorLog;
 }
 
 declare module 'fastify' {
@@ -123,6 +124,7 @@ export function createServices(
     tickets,
     outbox,
     background,
+    log,
   };
 }
 
