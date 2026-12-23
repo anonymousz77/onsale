@@ -140,3 +140,24 @@ describe('ticket codes', () => {
     expect(codes.verify('not a code')).toBeNull();
   });
 });
+
+describe('a worker that dies during the last attempt', () => {
+  it('leaves a row that is parked and reported once its lease runs out, not lost silently', async () => {
+    const { orderId } = await paidOrder();
+    // Claimed for the 10th time (attempts bumped, lease set), then the function was frozen.
+    await ctx.db.query(`UPDATE outbox SET attempts = 10, available_at = now() + interval '60 seconds' WHERE aggregate_id = $1`, [
+      orderId,
+    ]);
+    const { lookupOrder } = await import('../src/orders/lookup.js');
+
+    // While the lease is live the attempt may still succeed: not failed yet.
+    expect(await lookupOrder(ctx.services, orderId)).toMatchObject({ ticketsPending: true, ticketsFailed: false });
+
+    await ctx.db.query(`UPDATE outbox SET available_at = now() - interval '1 second' WHERE aggregate_id = $1`, [orderId]);
+    const before = (await ctx.services.metrics.outboxParked.get()).values[0]?.value ?? 0;
+    expect(await ctx.services.outbox.drain()).toMatchObject({ parked: 1 });
+    expect((await ctx.services.metrics.outboxParked.get()).values[0]?.value).toBe(before + 1);
+    expect(await ctx.services.outbox.drain()).toMatchObject({ parked: 0 }); // reported once
+    expect(await lookupOrder(ctx.services, orderId)).toMatchObject({ ticketsPending: false, ticketsFailed: true });
+  });
+});

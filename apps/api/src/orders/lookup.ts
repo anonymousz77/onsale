@@ -2,7 +2,7 @@ import type { Redis } from 'ioredis';
 import { reconcileOrder, STALE_AFTER_SEC, type ReconcileDeps } from '../checkout/reconciler.js';
 import { AppError } from '../lib/errors.js';
 import { keys } from '../lib/redis.js';
-import { MAX_ATTEMPTS, type Outbox } from '../outbox/outbox.js';
+import type { Outbox } from '../outbox/outbox.js';
 
 /** One settle attempt per order per window, however often the buyer refreshes. */
 const SETTLE_GATE_MS = 10_000;
@@ -86,9 +86,9 @@ export async function lookupOrder(deps: LookupDeps, orderId: string): Promise<Or
     }
     if (tickets.length < seats.length) {
       const { rows } = await deps.db.query<{ parked: boolean }>(
-        `SELECT bool_or(attempts >= $2) AS parked FROM outbox
+        `SELECT bool_or(available_at = 'infinity') AS parked FROM outbox
           WHERE aggregate_id = $1 AND topic = 'order.paid' AND processed_at IS NULL`,
-        [orderId, MAX_ATTEMPTS],
+        [orderId],
       );
       ticketsFailed = rows[0]?.parked === true;
       ticketsPending = !ticketsFailed;
