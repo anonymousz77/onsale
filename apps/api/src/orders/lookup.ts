@@ -50,8 +50,11 @@ export async function lookupOrder(deps: LookupDeps, orderId: string): Promise<Or
     const gate = await deps.redis.set(keys.orderSettle(orderId), '1', 'PX', SETTLE_GATE_MS, 'NX');
     if (gate === 'OK') {
       const { rows } = await deps.db.query<{ seat_id: string }>('SELECT seat_id FROM order_seats WHERE order_id = $1', [orderId]);
-      await reconcileOrder(deps, { id: orderId, age_sec: order.age_sec, seat_ids: rows.map((r) => r.seat_id) });
-      order = await load(deps, orderId);
+      // If the provider can't answer now, show the order as still pending rather than fail the page.
+      const settled = await reconcileOrder(deps, { id: orderId, age_sec: order.age_sec, seat_ids: rows.map((r) => r.seat_id) })
+        .then(() => true)
+        .catch(() => false);
+      if (settled) order = await load(deps, orderId);
     }
   }
 
