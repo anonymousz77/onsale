@@ -57,10 +57,7 @@ export async function reconcilePending(
 export async function reconcileOrder(deps: ReconcileDeps, o: PendingRow): Promise<Outcome> {
   const giveUp = o.age_sec > GIVE_UP_AFTER_SEC;
   let payment = await loadPayment(deps.db, o.id);
-  if (!payment) {
-    // An order from before payments were recorded: nothing to ask the provider about.
-    return giveUp ? fail(deps, o, 'Payment could not be confirmed', 'canceled') : 'unresolved';
-  }
+  if (!payment) return reconcileLegacy(deps, o, giveUp);
 
   if (!payment.providerRef && payment.status === 'created') {
     // Crashed before the reference was saved. Replaying create with the same idempotency
@@ -92,14 +89,7 @@ export async function reconcileOrder(deps: ReconcileDeps, o: PendingRow): Promis
 
   const ref = payment.providerRef!;
   const result = await deps.payments.retrieve({ ...payment, providerRef: ref });
-  if (result?.status === 'succeeded') {
-    if (!(await markPaid(deps, { orderId: o.id, reference: result.reference }))) return 'unresolved';
-    await deps.idempotency.completeByOrder(o.id, {
-      statusCode: 201,
-      body: { orderId: o.id, status: 'paid', seatIds: o.seat_ids, paymentReference: result.reference },
-    });
-    return 'paid';
-  }
+  if (result?.status === 'succeeded') return paid(deps, o, result.reference);
   if (result?.status === 'declined') return fail(deps, o, result.reason, 'failed');
   if (result?.status === 'unconfirmed' || giveUp) {
     // Make sure it can never succeed later; if the cancel fails (it just succeeded), look again.
@@ -112,6 +102,28 @@ export async function reconcileOrder(deps: ReconcileDeps, o: PendingRow): Promis
     );
   }
   return 'unresolved';
+}
+
+/**
+ * An order from before payments were recorded (migration 002). The old checkout charged in
+ * one call and may have died before saving the result, so only a search by order id can
+ * say whether money moved. Without a charge to find, the order fails at the give-up time.
+ */
+async function reconcileLegacy(deps: ReconcileDeps, o: PendingRow, giveUp: boolean): Promise<Outcome> {
+  const found = deps.payments.findLegacy ? await deps.payments.findLegacy(o.id) : 'not_found';
+  if (found === 'not_found') return giveUp ? fail(deps, o, 'Payment could not be confirmed', 'canceled') : 'unresolved';
+  if (found?.status === 'succeeded') return paid(deps, o, found.reference);
+  if (found?.status === 'declined') return fail(deps, o, found.reason, 'failed');
+  return 'unresolved'; // still processing, or created but never confirmed: look again next run
+}
+
+async function paid(deps: ReconcileDeps, o: PendingRow, reference: string): Promise<Outcome> {
+  if (!(await markPaid(deps, { orderId: o.id, reference }))) return 'unresolved';
+  await deps.idempotency.completeByOrder(o.id, {
+    statusCode: 201,
+    body: { orderId: o.id, status: 'paid', seatIds: o.seat_ids, paymentReference: reference },
+  });
+  return 'paid';
 }
 
 async function fail(deps: ReconcileDeps, o: PendingRow, reason: string, paymentStatus: 'failed' | 'canceled'): Promise<Outcome> {

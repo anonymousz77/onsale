@@ -23,6 +23,8 @@ class FakeStripe {
   readonly saved = new Map<string, Intent | Error>();
   readonly calls: string[] = [];
   createFails = false;
+  /** Search is only for orders from before payments were recorded (they have no reference). */
+  searchAllowed = false;
   /** What confirm does: settle normally, or move the money and then lose the response. */
   confirmMode: 'normal' | 'lose-response' | 'network-before' = 'normal';
 
@@ -75,8 +77,10 @@ class FakeStripe {
         intent.status = 'canceled';
         return intent;
       },
-      search: async () => {
-        throw new Error('Search must not be used: it lags behind recent writes');
+      search: async ({ query }: { query: string }) => {
+        if (!this.searchAllowed) throw new Error('Search must not be used: it lags behind recent writes');
+        const orderId = /metadata\['orderId'\]:'([^']+)'/.exec(query)?.[1];
+        return { data: [...this.intents.values()].filter((i) => i.metadata.orderId === orderId) };
       },
     },
   };
@@ -282,5 +286,48 @@ describe('reconciling many orders', () => {
     const { runMaintenance } = await import('../src/maintenance.js');
     const result = await runMaintenance(deps() as unknown as Parameters<typeof runMaintenance>[0]);
     expect(result).toMatchObject({ reconciled: { paid: 1, unresolved: 1 }, outbox: expect.any(Object) });
+  });
+});
+
+describe('orders from before payments were recorded', () => {
+  /** A pending order as the old checkout left it: no payments row, charged (or not) in one call. */
+  async function legacyOrder(intentStatus?: string) {
+    const seats = await firstSeats(ctx, 1);
+    const { rows } = await ctx.db.query<{ id: string }>(
+      `INSERT INTO orders (event_id, session_id, subtotal_cents, fees_cents, total_cents, created_at)
+       VALUES ($1, 'legacy', 100, 10, 110, now() - interval '20 minutes') RETURNING id`,
+      [ctx.eventId],
+    );
+    const orderId = rows[0]!.id;
+    await ctx.db.query('INSERT INTO order_seats (order_id, event_id, seat_id) VALUES ($1, $2, $3)', [
+      orderId,
+      ctx.eventId,
+      seats[0],
+    ]);
+    if (intentStatus) stripe.intents.set('pi_old', { id: 'pi_old', status: intentStatus, amount: 110, metadata: { orderId } });
+    stripe.searchAllowed = true;
+    return orderId;
+  }
+  const status = async (id: string) => (await ctx.db.query('SELECT status FROM orders WHERE id = $1', [id])).rows[0].status;
+
+  it('is settled as paid when the old charge went through, even after the give-up time', async () => {
+    const id = await legacyOrder('succeeded');
+    expect(await reconcilePending(deps())).toMatchObject({ paid: 1 });
+    expect(await status(id)).toBe('paid');
+  });
+
+  it('is failed when no charge was ever made', async () => {
+    const id = await legacyOrder();
+    expect(await reconcilePending(deps())).toMatchObject({ failed: 1 });
+    expect(await status(id)).toBe('failed');
+  });
+
+  it('gets its tickets when it was already paid before the outbox existed', async () => {
+    const id = await legacyOrder('succeeded');
+    await ctx.db.query(`UPDATE orders SET status = 'paid', payment_ref = 'pi_old' WHERE id = $1`, [id]);
+    const { lookupOrder } = await import('../src/orders/lookup.js');
+    const view = await lookupOrder(deps(), id);
+    expect(view).toMatchObject({ status: 'paid', ticketsPending: false, ticketsFailed: false });
+    expect(view.tickets).toHaveLength(1);
   });
 });

@@ -35,6 +35,12 @@ export interface PaymentProvider {
    * succeeded), so the caller keeps the order pending and looks again.
    */
   cancel(p: PaymentRecord): Promise<'canceled' | 'not_found'>;
+  /**
+   * For orders from before payments were recorded, which have no reference: find the
+   * charge the old one-step checkout made for this order, if any. Search is eventually
+   * consistent, which is fine for orders minutes old. Providers with nothing to find omit it.
+   */
+  findLegacy?(orderId: string): Promise<RetrieveResult | 'not_found'>;
 }
 
 /**
@@ -142,7 +148,16 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   async retrieve(p: PaymentRecord & { providerRef: string }): Promise<RetrieveResult> {
-    const pi = await this.stripe.paymentIntents.retrieve(p.providerRef);
+    return StripePaymentProvider.result(await this.stripe.paymentIntents.retrieve(p.providerRef));
+  }
+
+  async findLegacy(orderId: string): Promise<RetrieveResult | 'not_found'> {
+    const { data } = await this.stripe.paymentIntents.search({ query: `metadata['orderId']:'${orderId}'` });
+    if (data.length === 0) return 'not_found';
+    return StripePaymentProvider.result(data.find((pi) => pi.status === 'succeeded') ?? data[0]!);
+  }
+
+  private static result(pi: Stripe.PaymentIntent): RetrieveResult {
     if (pi.status === 'succeeded') return { status: 'succeeded', reference: pi.id };
     if (pi.status === 'canceled' || pi.status === 'requires_payment_method') {
       return { status: 'declined', reason: pi.last_payment_error?.message ?? pi.status.replace(/_/g, ' ') };
