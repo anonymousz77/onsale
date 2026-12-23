@@ -30,7 +30,8 @@ The free tiers add two constraints:
      `@vercel/functions`; a plain promise elsewhere). An in-process check plus a Redis
      gate (`SET NX PX 30000`) limit this to one run per 30 seconds across all instances.
   2. `POST /internal/maintenance`, protected by a `MAINTENANCE_TOKEN` bearer.
-  3. A scheduled GitHub Action calls that endpoint hourly.
+  3. A scheduled GitHub Action calls that endpoint every 15 minutes (hourly while the
+     repository was private, to stay inside the free Actions minutes).
 
   Long-running servers keep the timer (`MAINTENANCE_INTERVAL_MS`, 0 on Vercel).
 - **`/simulate` runs its bots after the response**, held open by `waitUntil` and stopped
@@ -57,8 +58,8 @@ The free tiers add two constraints:
 
 ## Consequences
 
-- With no traffic and no schedule, maintenance would never run. The hourly workflow
-  bounds that gap: a charged order stuck in `pending` is settled within the hour, and
+- With no traffic and no schedule, maintenance would never run. The scheduled workflow
+  bounds that gap: a charged order stuck in `pending` is settled within 15 minutes, and
   usually within 30 seconds, because the next buyer's request triggers it.
 - The live demo can show one simulated sell-out a day. Locally and in self-hosted
   deployments the caps are off by default.
