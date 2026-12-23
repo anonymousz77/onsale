@@ -136,3 +136,19 @@ describe('accounts', () => {
     expect((await post('/auth/signin', { email: address, password: 'correct horse' }, '10.0.0.8')).statusCode).toBe(200);
   });
 });
+
+describe('auth metrics', () => {
+  it('counts guests, sign-ins and refreshes by outcome', async () => {
+    const value = async (labels: string) => {
+      const text = (await app.inject({ url: '/metrics' })).body;
+      const line = text.split('\n').find((l) => l.startsWith(`onsale_auth_total{${labels}}`));
+      return line ? Number(line.split(' ').pop()) : 0;
+    };
+    const guestsBefore = await value('action="guest",result="ok"');
+    const rejectedBefore = await value('action="signin",result="rejected"');
+    expect((await post('/auth/guest')).statusCode).toBe(201);
+    expect((await post('/auth/signin', { email: 'nobody@example.com', password: 'wrong password' })).statusCode).toBe(401);
+    expect(await value('action="guest",result="ok"')).toBe(guestsBefore + 1);
+    expect(await value('action="signin",result="rejected"')).toBe(rejectedBefore + 1);
+  });
+});

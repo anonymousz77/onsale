@@ -51,8 +51,16 @@ export function createMetrics() {
     registers: [registry],
   });
 
+  const authAttempts = new client.Counter({
+    name: 'onsale_auth_total',
+    help: 'Guest, sign-up, sign-in and refresh calls by outcome (rejected: refused; limited: locked out)',
+    labelNames: ['action', 'result'] as const,
+    registers: [registry],
+  });
+
   return {
     registry,
+    authAttempts,
     httpDuration,
     queueJoins,
     queueAdmitted,

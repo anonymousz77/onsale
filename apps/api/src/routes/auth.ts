@@ -13,13 +13,27 @@ export async function registerAuthRoutes(fastify: FastifyInstance, s: Services) 
   const app = fastify.withTypeProvider<ZodTypeProvider>();
   const user = requireUser(s);
 
+  /** Count the outcome; a lockout (429) is "limited", any other refusal "rejected". */
+  const counted = async <T>(action: 'guest' | 'signup' | 'signin' | 'refresh', work: () => Promise<T>): Promise<T> => {
+    try {
+      const result = await work();
+      s.metrics.authAttempts.inc({ action, result: 'ok' });
+      return result;
+    } catch (err) {
+      if (err instanceof AppError) {
+        s.metrics.authAttempts.inc({ action, result: err.statusCode === 429 ? 'limited' : 'rejected' });
+      }
+      throw err;
+    }
+  };
+
   app.post(
     '/auth/guest',
     {
       config: { rateLimit: { max: s.config.AUTH_GUEST_RATE_PER_MIN, timeWindow: '1 minute' } },
       schema: { tags: ['auth'], summary: 'Start as a guest. Writes nothing until the guest buys.' },
     },
-    async (_req, reply) => reply.status(201).send(await s.auth.guest()),
+    async (_req, reply) => reply.status(201).send(await counted('guest', () => s.auth.guest())),
   );
 
   app.post(
@@ -32,7 +46,10 @@ export async function registerAuthRoutes(fastify: FastifyInstance, s: Services) 
         body: z.object({ email: Email, password: Password, guestToken: Token.optional() }),
       },
     },
-    async (req, reply) => reply.status(201).send(await s.auth.signup(req.body.email, req.body.password, req.body.guestToken)),
+    async (req, reply) =>
+      reply
+        .status(201)
+        .send(await counted('signup', () => s.auth.signup(req.body.email, req.body.password, req.body.guestToken))),
   );
 
   app.post(
@@ -46,7 +63,9 @@ export async function registerAuthRoutes(fastify: FastifyInstance, s: Services) 
       },
     },
     async (req) =>
-      s.auth.signin(req.body.email, req.body.password, clientIp(req, s.config.CLIENT_IP_HEADER), req.body.guestToken),
+      counted('signin', () =>
+        s.auth.signin(req.body.email, req.body.password, clientIp(req, s.config.CLIENT_IP_HEADER), req.body.guestToken),
+      ),
   );
 
   app.post(
@@ -59,7 +78,7 @@ export async function registerAuthRoutes(fastify: FastifyInstance, s: Services) 
         body: z.object({ refreshToken: Token }),
       },
     },
-    async (req) => s.auth.refresh(req.body.refreshToken),
+    async (req) => counted('refresh', () => s.auth.refresh(req.body.refreshToken)),
   );
 
   app.post(
