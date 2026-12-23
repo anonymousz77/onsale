@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadOrderToken, saveOrderToken } from './orderTokens';
 
 describe('order tokens', () => {
@@ -18,5 +18,17 @@ describe('order tokens', () => {
     expect(loadOrderToken('order-4')).toBeNull();
     expect(loadOrderToken('order-5')).toBe('token-5');
     expect(loadOrderToken('order-24')).toBe('token-24');
+  });
+
+  it('still find an order just bought when the browser refuses to store it', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('QuotaExceededError');
+    });
+    try {
+      saveOrderToken('order-private', 'token-private');
+      expect(loadOrderToken('order-private')).toBe('token-private');
+    } finally {
+      setItem.mockRestore();
+    }
   });
 });

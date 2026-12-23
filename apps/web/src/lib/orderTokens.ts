@@ -7,6 +7,9 @@ const KEEP = 20;
 
 type Saved = { orderId: string; token: string }[];
 
+/** Orders this page couldn't store, so one just bought still opens when storage refuses writes. */
+const inMemory = new Map<string, string>();
+
 function read(): Saved {
   try {
     const parsed = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
@@ -22,10 +25,10 @@ export function saveOrderToken(orderId: string, token: string): void {
     kept.push({ orderId, token });
     localStorage.setItem(KEY, JSON.stringify(kept.slice(-KEEP)));
   } catch {
-    /* storage unavailable (private mode): the page still has the order in memory */
+    inMemory.set(orderId, token); // storage unavailable or full: this copy covers this visit
   }
 }
 
 export function loadOrderToken(orderId: string): string | null {
-  return read().find((o) => o.orderId === orderId)?.token ?? null;
+  return inMemory.get(orderId) ?? read().find((o) => o.orderId === orderId)?.token ?? null;
 }
