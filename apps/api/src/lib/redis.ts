@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Redis } from 'ioredis';
 
 /**
@@ -6,6 +7,8 @@ import { Redis } from 'ioredis';
  * scripts valid on clustered/managed Redis (e.g. Upstash, ElastiCache cluster mode).
  */
 export const keys = {
+  /** Gate for settling one order from a lookup: at most one attempt per 10 s. */
+  orderSettle: (orderId: string) => `order:{${orderId}}:settle`,
   waiting: (e: string) => `q:{${e}}:waiting`,
   lastAdmitAt: (e: string) => `q:{${e}}:lastAdmitAt`,
   /** The running crowd: "<runId> <bots left>". Under q:{e}: so a reset clears it. */
@@ -55,3 +58,26 @@ export function createRedis(url: string, timeouts: RedisTimeouts = {}): Redis {
 }
 
 export type { Redis };
+
+const scriptNames = new Map<string, string>();
+const definedOn = new WeakMap<Redis, Set<string>>();
+
+/**
+ * Run a Lua script by its hash. The first call on a connection registers it with
+ * `defineCommand`; from then on ioredis sends EVALSHA (a 40-byte hash instead of the whole
+ * script) and reloads the script by itself if Redis has forgotten it.
+ */
+export function evalScript(redis: Redis, lua: string, numKeys: number, ...args: (string | number)[]): Promise<unknown> {
+  let name = scriptNames.get(lua);
+  if (!name) {
+    name = `onsale_${createHash('sha1').update(lua).digest('hex').slice(0, 16)}`;
+    scriptNames.set(lua, name);
+  }
+  let defined = definedOn.get(redis);
+  if (!defined) definedOn.set(redis, (defined = new Set()));
+  if (!defined.has(name)) {
+    redis.defineCommand(name, { lua });
+    defined.add(name);
+  }
+  return (redis as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[name]!(numKeys, ...args);
+}

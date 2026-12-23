@@ -25,7 +25,10 @@ export interface TestContext {
   close: () => Promise<void>;
 }
 
-export async function setup(overrides: Partial<Record<keyof Config, string>> = {}, payments?: PaymentProvider): Promise<TestContext> {
+export async function setup(
+  overrides: Partial<Record<keyof Config, string>> = {},
+  payments?: PaymentProvider,
+): Promise<TestContext> {
   const config = loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DB_URL,
@@ -54,6 +57,7 @@ export async function setup(overrides: Partial<Record<keyof Config, string>> = {
 
 export async function reset(ctx: TestContext): Promise<void> {
   await resetEvent(ctx.services, ctx.eventId);
+  await ctx.db.query('DELETE FROM outbox'); // rows for orders other tests made and removed
   await ctx.redis.flushdb();
 }
 

@@ -44,6 +44,7 @@ simulator work without a long-running process.
    | Variable | Value |
    | --- | --- |
    | `ACCESS_TOKEN_SECRET` | random, 64 hex characters |
+   | `TICKET_SIGNING_KEY` | Ed25519 private key, PKCS8 DER, base64 (signs ticket QR codes) |
    | `ADMIN_TOKEN` | random; resets the onsale at any time |
    | `METRICS_TOKEN` | random; required to read `/metrics` |
    | `MAINTENANCE_TOKEN` | random; same value as the GitHub secret below |
@@ -51,7 +52,15 @@ simulator work without a long-running process.
    | `CORS_ORIGIN` | the web URLs, comma-separated |
 
    Generate secrets with `openssl rand -hex 32` and pipe them straight into
-   `vercel env add NAME production`, so they never appear in your terminal history.
+   `vercel env add NAME production`, so they never appear in your terminal history. The
+   ticket key comes from Node instead:
+
+   ```sh
+   node -e "console.log(require('crypto').generateKeyPairSync('ed25519').privateKey.export({format:'der',type:'pkcs8'}).toString('base64'))" \
+     | vercel env add TICKET_SIGNING_KEY production
+   ```
+
+   Changing it invalidates every ticket already issued.
 
    On Vercel (`VERCEL=1`) these default automatically: `PG_POOL_MAX=3`,
    `DATABASE_POOLER=transaction`, `MAINTENANCE_INTERVAL_MS=0`, `CLIENT_IP_HEADER=x-real-ip`,
@@ -106,3 +115,9 @@ either setting.
 
 Set `PAYMENT_PROVIDER=stripe` and `STRIPE_SECRET_KEY=sk_test_…`. The API refuses to start
 with a live key.
+
+To settle orders the moment Stripe knows the outcome, add a webhook endpoint in the Stripe
+dashboard (test mode) pointing at `https://<api>/webhooks/stripe`, subscribed to
+`payment_intent.succeeded`, `payment_intent.payment_failed` and
+`payment_intent.canceled`, and set its signing secret as `STRIPE_WEBHOOK_SECRET`. The
+reconciler still settles anything a webhook misses.

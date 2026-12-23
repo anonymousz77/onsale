@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { z } from 'zod';
 
 /**
@@ -20,6 +21,8 @@ const EnvSchema = z.object({
 
   /** HMAC secret for signing queue tokens and access passes. Required outside development and test. */
   ACCESS_TOKEN_SECRET: z.string().min(32).optional(),
+  /** Ed25519 private key (PKCS8 DER, base64) that signs ticket codes. Required outside development and test. */
+  TICKET_SIGNING_KEY: z.string().min(40).optional(),
   /** Shared secret for admin actions (reset the onsale at any time). Unset = admin disabled. */
   ADMIN_TOKEN: z.string().min(16).optional(),
   /** When set, GET /metrics requires it as a Bearer token. */
@@ -57,6 +60,8 @@ const EnvSchema = z.object({
   /** 'mock' needs no account and is used by the public demo; 'stripe' uses PaymentIntents in test mode. */
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).default('mock'),
   STRIPE_SECRET_KEY: z.string().optional(),
+  /** Signing secret of the Stripe webhook endpoint (whsec_…). The webhook route exists only when it is set. */
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
 
   /**
    * Public demo behaviour: anyone may release simulated buyers, reset a sold-out onsale,
@@ -149,9 +154,17 @@ function platformDefaults(onVercel: boolean): PlatformDefaults {
       };
 }
 
-export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET' | keyof PlatformDefaults> & {
+export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET' | 'TICKET_SIGNING_KEY' | keyof PlatformDefaults> & {
   ACCESS_TOKEN_SECRET: string;
+  TICKET_SIGNING_KEY: string;
 } & PlatformDefaults;
+
+let throwawayTicketKey: string | undefined;
+/** Development and test only: a key made once per process, so tickets verify until a restart. */
+function devTicketKey(): string {
+  throwawayTicketKey ??= generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  return throwawayTicketKey;
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = EnvSchema.safeParse(env);
@@ -164,10 +177,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!parsedCfg.ACCESS_TOKEN_SECRET && !localOnly) {
     throw new Error('ACCESS_TOKEN_SECRET must be set (at least 32 characters) outside development and test');
   }
+  if (!parsedCfg.TICKET_SIGNING_KEY && !localOnly) {
+    throw new Error('TICKET_SIGNING_KEY must be set (an Ed25519 private key, PKCS8 DER, base64) outside development and test');
+  }
   const defaults = platformDefaults(env.VERCEL === '1');
   const cfg: Config = {
     ...parsedCfg,
     ACCESS_TOKEN_SECRET: parsedCfg.ACCESS_TOKEN_SECRET ?? DEV_ONLY_SECRET,
+    TICKET_SIGNING_KEY: parsedCfg.TICKET_SIGNING_KEY ?? devTicketKey(),
     PG_POOL_MAX: parsedCfg.PG_POOL_MAX ?? defaults.PG_POOL_MAX,
     DATABASE_POOLER: parsedCfg.DATABASE_POOLER ?? defaults.DATABASE_POOLER,
     MAINTENANCE_INTERVAL_MS: parsedCfg.MAINTENANCE_INTERVAL_MS ?? defaults.MAINTENANCE_INTERVAL_MS,

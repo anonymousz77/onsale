@@ -6,7 +6,7 @@ import type { EventsRepo, SeatRecord } from '../events/eventsRepo.js';
 import type { SeatMapCache } from '../events/seatMapCache.js';
 import { admitIfDue } from '../queue/admission.js';
 import { checkout, type CheckoutDeps } from '../checkout/checkout.js';
-import { keys, type Redis } from '../lib/redis.js';
+import { keys, type Redis, evalScript } from '../lib/redis.js';
 
 /** Delete the crowd marker only if it still belongs to this run (a reset may have replaced it). */
 const RELEASE_CROWD_LUA = `
@@ -204,7 +204,7 @@ export class CrowdSimulator {
   }
 
   private releaseCrowd(eventId: string, runId: string) {
-    return this.deps.redis.eval(RELEASE_CROWD_LUA, 1, keys.crowd(eventId), runId);
+    return evalScript(this.deps.redis, RELEASE_CROWD_LUA, 1, keys.crowd(eventId), runId);
   }
 
   private async act(bot: Bot, now: number) {

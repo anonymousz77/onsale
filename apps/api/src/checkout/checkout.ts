@@ -7,6 +7,10 @@ import { AppError, isUniqueViolation } from '../lib/errors.js';
 import type { Metrics } from '../lib/metrics.js';
 import { hashRequest, type IdempotencyStore, type StoredResponse } from './idempotency.js';
 import { priceSeats } from './pricing.js';
+import { transition, type Effects } from './transition.js';
+import type { Outbox } from '../outbox/outbox.js';
+import { insertPayment, saveReference, startConfirming } from '../payments/paymentsRepo.js';
+import type { ChargeResult, PaymentRecord } from '../payments/provider.js';
 
 /** Extra time holds get while payment is in flight, so they can't expire mid-charge. */
 const PAYMENT_GRACE_SEC = 120;
@@ -27,6 +31,8 @@ export interface CheckoutDeps {
   payments: PaymentProvider;
   idempotency: IdempotencyStore;
   metrics: Metrics;
+  /** Issues tickets and other side effects after a status change; optional in narrow test setups. */
+  outbox?: Pick<Outbox, 'kick'>;
 }
 
 /**
@@ -35,7 +41,7 @@ export interface CheckoutDeps {
  *  1. Claim the idempotency key           → retries can never double-charge
  *  2. Verify + extend the Redis holds      → fast rejection, holds can't lapse mid-payment
  *  3. INSERT order + order_seats (pending) and link the idempotency key, in one transaction
- *                                          → UNIQUE(event_id, seat_id) is the hard no-oversell guarantee
+ *                                          → UNIQUE(seat_id) is the hard no-oversell guarantee
  *  4. Charge, keyed by order id            → provider-side idempotency as well
  *  5. Mark paid / failed, settle Redis     → seats become sold, or return to the buyer's cart
  *
@@ -73,6 +79,7 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
     if (seats.length !== seatIds.length) throw new AppError(400, 'invalid_seats', 'One or more seats do not exist');
     const price = priceSeats(seats.map((s) => s.price_cents));
 
+    let payment!: PaymentRecord;
     try {
       orderId = await withTx(db, async (tx) => {
         const { rows } = await tx.query<{ id: string }>(
@@ -81,11 +88,18 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
           [eventId, session, price.subtotalCents, price.feesCents, price.totalCents],
         );
         const id = rows[0]!.id;
-        await tx.query(
-          `INSERT INTO order_seats (order_id, event_id, seat_id) SELECT $1, $2, unnest($3::uuid[])`,
-          [id, eventId, seatIds],
-        );
+        await tx.query(`INSERT INTO order_seats (order_id, event_id, seat_id) SELECT $1, $2, unnest($3::uuid[])`, [
+          id,
+          eventId,
+          seatIds,
+        ]);
         await idempotency.attachOrder(session, idempotencyKey, id, tx);
+        payment = await insertPayment(tx, {
+          orderId: id,
+          provider: deps.payments.name,
+          method: paymentMethod,
+          amountCents: price.totalCents,
+        });
         return id;
       });
     } catch (err) {
@@ -96,21 +110,30 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
       throw err;
     }
 
-    const charge = await deps.payments.charge({
-      orderId,
-      amountCents: price.totalCents,
-      currency: 'usd',
-      paymentMethod,
-    });
+    // Create without charging, save the reference, then confirm (docs/design/payments.md).
+    // A crash between any two steps leaves a pending order the reconciler can finish.
+    const { reference } = await deps.payments.create(payment);
+    await saveReference(db, orderId, reference);
+
+    let charge: ChargeResult;
+    const confirming = await startConfirming(db, orderId);
+    if (confirming) {
+      charge = await deps.payments.confirm({ ...payment, providerRef: reference, status: 'confirming' });
+    } else {
+      // The reconciler claimed this payment as never confirmed and is canceling it, so it
+      // must not be confirmed now. Fail the order (whoever wins, the outcome is the same).
+      charge = { status: 'declined', reason: 'Payment was canceled' };
+    }
+    const id = orderId;
 
     // Only the caller whose status change wins does the follow-up work. If another
     // path (the reconciler) settled the order first, answer with what it decided.
-    // The money has moved at this point, so a momentarily busy pool or Redis must not
-    // turn a charged order into an error: retry the settle a couple of times first.
+    // The money may have moved at this point, so a momentarily busy pool or Redis must
+    // not turn a charged order into an error: retry the settle a couple of times first.
     const won = await retrySettle(() =>
       charge.status === 'succeeded'
-        ? markPaid(deps, { orderId: orderId!, eventId, session, seatIds, reference: charge.reference })
-        : markFailed(deps, { orderId: orderId!, eventId, reason: charge.reason, seatIds }),
+        ? markPaid(deps, { orderId: id, reference: charge.reference })
+        : markFailed(deps, { orderId: id, reason: charge.reason, paymentStatus: confirming ? 'failed' : 'canceled' }),
     );
     const settled = won
       ? charge.status === 'succeeded'
@@ -175,56 +198,66 @@ async function readSettled(
   db: Db,
   orderId: string,
 ): Promise<{ status: 'paid'; reference: string } | { status: 'failed'; reason: string }> {
-  const { rows } = await db.query<{ status: string; payment_ref: string | null; failure_reason: string | null }>(
-    'SELECT status, payment_ref, failure_reason FROM orders WHERE id = $1',
+  const { rows } = await db.query<{ status: string; provider_ref: string | null; failure_reason: string | null }>(
+    'SELECT o.status, p.provider_ref, o.failure_reason FROM orders o LEFT JOIN payments p ON p.order_id = o.id WHERE o.id = $1',
     [orderId],
   );
   const o = rows[0];
-  if (o?.status === 'paid') return { status: 'paid', reference: o.payment_ref ?? '' };
+  if (o?.status === 'paid') return { status: 'paid', reference: o.provider_ref ?? '' };
   if (o?.status === 'failed') return { status: 'failed', reason: o.failure_reason ?? 'Payment failed' };
   // Still pending means the status change itself did not happen; let the caller treat it as unknown.
   throw new Error(`order ${orderId} is still pending after a lost status change`);
 }
 
 /**
- * pending → paid. Returns false, and does nothing else, if the order was no longer
- * pending (another instance or the reconciler settled it first).
+ * pending → paid, through transition(). Returns false, and does nothing else, if the
+ * order was no longer pending (another instance or the reconciler settled it first).
+ * Redis changes only after the commit, and only for the winner.
  */
 export async function markPaid(
-  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics'>,
-  o: { orderId: string; eventId: string; session: string; seatIds: string[]; reference: string },
+  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics' | 'outbox'>,
+  o: { orderId: string; reference: string },
 ): Promise<boolean> {
-  const { rowCount } = await deps.db.query(
-    `UPDATE orders SET status = 'paid', payment_ref = $2, updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING id`,
-    [o.orderId, o.reference],
+  const effects = await withTx(deps.db, (tx) =>
+    transition(tx, o.orderId, 'pending', 'paid', { paymentStatus: 'succeeded', paymentRef: o.reference }),
   );
-  if (!rowCount) return false;
-  await deps.holds.commitSold(o.eventId, o.session, o.seatIds);
-  await deps.room.release(o.eventId, o.session, 60); // free the slot for the next person in line, after a short grace
-  deps.metrics.ticketsSold.inc(o.seatIds.length);
+  if (!effects) return false;
+  await applyEffects(deps, effects);
   return true;
 }
 
 /**
- * pending → failed. The status changes first; only if that wins are the order's
- * seats released. Returns false, and changes nothing, if the order was no longer
- * pending: a paid order's seats and sold set are never touched.
+ * pending → failed, through transition(). The status changes first; only if that wins
+ * are the order's seats released. Returns false, and changes nothing, if the order was
+ * no longer pending: a paid order's seats and sold set are never touched.
  */
 export async function markFailed(
-  deps: Pick<CheckoutDeps, 'db' | 'holds'>,
-  o: { orderId: string; eventId: string; reason: string; seatIds: string[] },
+  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'outbox'>,
+  o: { orderId: string; reason: string; paymentStatus?: 'failed' | 'canceled' },
 ): Promise<boolean> {
-  // Deleting order_seats frees the UNIQUE slots; the buyer's Redis holds are
-  // still in place, so they can retry with another card without losing seats.
-  const won = await withTx(deps.db, async (tx) => {
-    const { rowCount } = await tx.query(
-      `UPDATE orders SET status = 'failed', failure_reason = $2, updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING id`,
-      [o.orderId, o.reason],
-    );
-    if (!rowCount) return false;
-    await tx.query('DELETE FROM order_seats WHERE order_id = $1', [o.orderId]);
-    return true;
-  });
-  if (won) await deps.holds.unmarkSold(o.eventId, o.seatIds);
-  return won;
+  const effects = await withTx(deps.db, (tx) =>
+    transition(tx, o.orderId, 'pending', 'failed', { reason: o.reason, paymentStatus: o.paymentStatus ?? 'failed' }),
+  );
+  if (!effects) return false;
+  await applyEffects(deps, effects);
+  return true;
+}
+
+/**
+ * Redis side of a committed status change. For paid: the seats become sold and the
+ * buyer's slot goes to the next person in line after a short grace. For failed: the
+ * seats are unmarked; the buyer's holds stay, so they can retry with another card.
+ */
+export async function applyEffects(
+  deps: Partial<Pick<CheckoutDeps, 'room' | 'metrics' | 'outbox'>> & Pick<CheckoutDeps, 'holds'>,
+  e: Effects,
+) {
+  deps.outbox?.kick(e.orderId); // in the background: issue tickets now rather than at the next maintenance run
+  if (e.status === 'paid') {
+    await deps.holds.commitSold(e.eventId, e.session, e.seatIds);
+    await deps.room?.release(e.eventId, e.session, 60);
+    deps.metrics?.ticketsSold.inc(e.seatIds.length);
+  } else {
+    await deps.holds.unmarkSold(e.eventId, e.seatIds);
+  }
 }
