@@ -1,0 +1,52 @@
+/* Midnight Signal design tokens. The fonts come from npm and are imported in main.tsx. */
+/* Registered so the house lights can step the ground down in five banks while everything else flips halfway. */
+@property --ground { syntax: '<color>'; inherits: true; initial-value: #BFE3F4; }
+@property --panel { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --tint { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --text { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --text-2 { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --rule { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --edge { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --meter { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --bad { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --good { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --focus { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+:root {
+  transition: --ground var(--lights) steps(5), --panel 0s 600ms, --tint 0s 600ms, --text 0s 600ms, --text-2 0s 600ms, --rule 0s 600ms, --edge 0s 600ms, --meter 0s 600ms, --bad 0s 600ms, --good 0s 600ms, --focus 0s 600ms;
+  /* bunting inks */
+  --sky: #BFE3F4; --sky-2: #A9D6EC; --foam: #F3F9FC; --white: #FFFFFF;
+  --ink: #0B1B3B; --ink-2: #2F446D; --steel: #7F97B8;
+  --blue: #0A4DA8; --blue-2: #07367A;
+  --yellow: #FFC91F; --yellow-2: #F7B21A; --yellow-pale: #FFE9A8;
+  --red: #DB2C18; --red-2: #A81E0F; --green: #0E8553; --green-2: #0A5F3C;
+  --night: #0A1A3F; --night-2: #12255A; --night-3: #1A3070; --mist: #B9CBEE;
+  /* roles, house lights up */
+  --ground: var(--sky); --panel: var(--white); --tint: #E6F3FA; --text: var(--ink); --text-2: var(--ink-2);
+  --rule: #0B1B3B29; --edge: var(--ink); --meter: #D3E7F2; --bad: var(--red-2); --good: var(--green-2); --focus: var(--ink);
+  /* type */
+  --display: 'Dela Gothic One', 'Arial Black', sans-serif;
+  --body: 'Atkinson Hyperlegible Next Variable', Verdana, sans-serif;
+  --mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
+  --t-sm: 0.9375rem; --t-md: 1rem; --t-lg: 1.125rem; --t-xl: 1.25rem;
+  --d-sm: 1.1875rem; --d-md: 1.875rem; --d-lg: clamp(2rem, 1.4rem + 2.2vw, 2.75rem); --d-xl: clamp(3.25rem, 1.6rem + 6.4vw, 6rem); --d-num: clamp(12.5rem, 22vw, 20rem);
+  /* space: 4 8 12 16 24 32 48 72 112 */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 72px; --s9: 112px;
+  --gutter: clamp(18px, 3vw, 40px); --head: 60px;
+  /* time */
+  --out: cubic-bezier(0.16, 1, 0.3, 1); --inout: cubic-bezier(0.65, 0, 0.35, 1);
+  --quick: 140ms; --move: 260ms; --enter: 420ms; --lights: 1200ms;
+}
+[data-lights='down'] {
+  --ground: var(--night); --panel: var(--night-2); --tint: var(--night-3); --text: #fff; --text-2: var(--mist);
+  --rule: #FFFFFF2E; --edge: #FFFFFF; --meter: #2C4A92; --bad: #FF9A8C; --good: #6FDCA8; --focus: var(--yellow);
+}
+@media (max-width: 600px) { :root { --head: 52px; } }
+html { background: var(--ground); color: var(--text); font: 400 1rem/1.5 var(--body); -webkit-text-size-adjust: 100%; }
+h1, h2, h3, .num { font-family: var(--display); font-weight: 400; line-height: 1.02; letter-spacing: -0.012em; text-wrap: balance; }
+p { text-wrap: pretty; max-width: 65ch; }
+::selection { background: var(--yellow); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tnum { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { :root { transition: none; } }
