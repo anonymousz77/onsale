@@ -8,6 +8,7 @@ import { clearAccess, loadSession } from '../lib/session';
 import { saveOrderToken } from '../lib/orderTokens';
 import { Legend, SeatMap } from '../components/SeatMap';
 
+/** Per person per event; the server's answer (`remaining`) can lower it. */
 const MAX_SEATS = 8;
 
 const CARDS: { id: PaymentMethod; label: string; hint: string }[] = [
@@ -21,6 +22,13 @@ const CARDS: { id: PaymentMethod; label: string; hint: string }[] = [
 ];
 
 type Notice = { tone: 'error' | 'info'; text: string } | null;
+
+const limitText = (allowance: number) =>
+  allowance === 0
+    ? `You’ve already bought the most seats one person can (${MAX_SEATS}) for this event.`
+    : allowance < MAX_SEATS
+      ? `You can buy ${allowance} more seat${allowance === 1 ? '' : 's'} for this event (${MAX_SEATS} per person).`
+      : `You can buy up to ${MAX_SEATS} seats.`;
 
 export function SeatsPage() {
   const navigate = useNavigate();
@@ -59,6 +67,8 @@ export function SeatsPage() {
     [availData, cart],
   );
   const refetchAvail = () => Promise.all([refetchStates(), refetchCart()]);
+  // Seats already bought (or being paid for) for this event count against the limit.
+  const allowance = Math.max(0, Math.min(MAX_SEATS, cart?.remaining ?? MAX_SEATS));
 
   const [selected, setSelected] = useState<string[]>([]);
   const [phase, setPhase] = useState<'pick' | 'pay'>('pick');
@@ -103,14 +113,14 @@ export function SeatsPage() {
       setNotice(null);
       setSelected((cur) => {
         if (cur.includes(seat.id)) return cur.filter((id) => id !== seat.id);
-        if (cur.length >= MAX_SEATS) {
-          setNotice({ tone: 'info', text: `You can buy up to ${MAX_SEATS} seats.` });
+        if (cur.length >= allowance) {
+          setNotice({ tone: 'info', text: limitText(allowance) });
           return cur;
         }
         return [...cur, seat.id];
       });
     },
-    [phase, stateOf],
+    [phase, stateOf, allowance],
   );
 
   const onAuthLost = useCallback(() => {
@@ -135,7 +145,10 @@ export function SeatsPage() {
       await refetchAvail();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return onAuthLost();
-      if (err instanceof ApiError && err.status === 409) {
+      if (err instanceof ApiError && err.code === 'limit_reached') {
+        setNotice({ tone: 'error', text: err.message });
+        await refetchAvail();
+      } else if (err instanceof ApiError && err.status === 409) {
         const lost = String(err.body.seatId ?? '');
         setSelected((cur) => cur.filter((id) => id !== lost));
         setNotice({ tone: 'error', text: `${err.message} We’ve removed it from your selection.` });
@@ -150,9 +163,11 @@ export function SeatsPage() {
 
   function chooseBest() {
     if (!event || !catalog || !avail) return;
-    const pick = bestAvailable(event.layout, catalog.seats, (seat, i) => mine.has(seat.id) || avail.states[i] === 'a', qty);
+    if (allowance === 0) return setNotice({ tone: 'info', text: limitText(0) });
+    const n = Math.min(qty, allowance);
+    const pick = bestAvailable(event.layout, catalog.seats, (seat, i) => mine.has(seat.id) || avail.states[i] === 'a', n);
     if (!pick) {
-      setNotice({ tone: 'info', text: `There aren’t ${qty} seats together any more. Try a smaller group.` });
+      setNotice({ tone: 'info', text: `There aren’t ${n} seats together any more. Try a smaller group.` });
       return;
     }
     void hold(pick);
@@ -226,10 +241,11 @@ export function SeatsPage() {
               <p className="fineprint">
                 {avail.available} seats available. Click seats on the map, or let us find the best ones together.
               </p>
+              {allowance < MAX_SEATS && <p className="notice info">{limitText(allowance)}</p>}
               <div className="qty">
                 <label htmlFor="qty">Seats</label>
-                <select id="qty" value={qty} onChange={(e) => setQty(Number(e.target.value))}>
-                  {Array.from({ length: MAX_SEATS }, (_, i) => (
+                <select id="qty" value={Math.min(qty, Math.max(1, allowance))} onChange={(e) => setQty(Number(e.target.value))}>
+                  {Array.from({ length: Math.max(1, allowance) }, (_, i) => (
                     <option key={i + 1} value={i + 1}>
                       {i + 1}
                     </option>

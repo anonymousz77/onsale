@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from 'react';
 import { api, ApiError, type AuthSession } from './api';
+import { takeSession } from './session';
 
 /**
  * Who this browser is (docs/design/accounts.md, section 7). localStorage, shared by every
@@ -79,6 +81,55 @@ async function refresh(stale: AuthSession): Promise<AuthSession> {
     }
   });
 }
+
+/**
+ * Give up this tab's place in the store: it belongs to the user it was joined as, so a
+ * different user has to join again (docs/design/accounts.md, section 4).
+ */
+function leaveShop(): void {
+  const shop = takeSession();
+  if (shop?.accessToken) void api.leave(shop.eventId, shop.accessToken).catch(() => undefined);
+}
+
+/** Start using a session from sign-in or sign-up. Signing up keeps the guest's id, and its place. */
+export function adopt(next: AuthSession): void {
+  const before = current();
+  if (before && before.user.id !== next.user.id) leaveShop();
+  saveAuth(next);
+}
+
+export function signOut(): void {
+  leaveShop();
+  clearAuth();
+}
+
+let seenRaw: string | null | undefined;
+let seen: AuthSession | null = null;
+function snapshot(): AuthSession | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    return inMemory;
+  }
+  if (raw === null) return inMemory;
+  if (raw !== seenRaw) {
+    seenRaw = raw;
+    seen = loadAuth();
+  }
+  return seen;
+}
+function subscribe(onChange: () => void): () => void {
+  window.addEventListener('onsale-auth', onChange);
+  window.addEventListener('storage', onChange); // another tab signed in or out
+  return () => {
+    window.removeEventListener('onsale-auth', onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+
+/** The current session, kept up to date across this tab and others. Null before anyone joins. */
+export const useAuth = (): AuthSession | null => useSyncExternalStore(subscribe, snapshot);
 
 /** Call the API as the current user, refreshing once if the access token is stale or refused. */
 export async function withUser<T>(call: (userAccessToken: string) => Promise<T>): Promise<T> {
