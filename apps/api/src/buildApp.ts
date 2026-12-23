@@ -30,6 +30,10 @@ import { CrowdSimulator } from './sim/simulator.js';
 import { registerRoutes } from './routes/index.js';
 import { TicketCodes } from './tickets/codes.js';
 import { Outbox } from './outbox/outbox.js';
+import { BuiltinAuth } from './auth/builtin.js';
+import type { AuthProvider } from './auth/provider.js';
+import { UserTokens, type UserClaims } from './auth/tokens.js';
+import { registerAuthRoutes } from './routes/auth.js';
 
 export interface Services {
   config: Config;
@@ -54,11 +58,14 @@ export interface Services {
   /** Run work after the response (waitUntil on Vercel). */
   background: Background;
   log: CrowdSimulatorLog;
+  /** Who a buyer is: guests, accounts and their tokens. */
+  auth: AuthProvider;
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     access?: AccessClaims;
+    user?: UserClaims;
   }
   interface FastifyContextConfig {
     /** Responses from this route may kick off background maintenance (at most every 30 s). */
@@ -125,6 +132,7 @@ export function createServices(
     outbox,
     background,
     log,
+    auth: new BuiltinAuth({ db, redis, tokens: new UserTokens(config.AUTH_SIGNING_KEY) }),
   };
 }
 
@@ -197,7 +205,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
     origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()),
     // @fastify/cors only allows GET, HEAD and POST by default; the cart uses PUT and DELETE.
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
-    allowedHeaders: ['content-type', 'authorization', 'idempotency-key', 'x-session-id'],
+    allowedHeaders: ['content-type', 'authorization', 'idempotency-key'],
   });
   if (config.RATE_LIMIT_ENABLED)
     await app.register(rateLimit, {
@@ -221,6 +229,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
           accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           queueToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           orderToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          userToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
         },
       },
     },
@@ -259,7 +268,17 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
   });
 
   await registerRoutes(app, services);
+  await registerAuthRoutes(app, services);
   return app;
+}
+
+/** Guard for routes that need a signed-in user or guest (docs/design/accounts.md, section 3.7). */
+export function requireUser(services: Services) {
+  return async (req: FastifyRequest) => {
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) throw new AppError(401, 'auth_required', 'Sign in or continue as a guest.');
+    req.user = await services.auth.verifyAccess(header.slice(7));
+  };
 }
 
 /** Guard for routes only admitted shoppers may call. */

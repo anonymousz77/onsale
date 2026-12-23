@@ -1,0 +1,84 @@
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { clientIp, requireUser, type Services } from '../buildApp.js';
+import { AppError } from '../lib/errors.js';
+
+const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
+const Password = z.string().min(8, 'Use at least 8 characters').max(128);
+const Token = z.string().min(1).max(2000);
+
+/** Guests, accounts and the current user (docs/design/accounts.md, section 3.6). */
+export async function registerAuthRoutes(fastify: FastifyInstance, s: Services) {
+  const app = fastify.withTypeProvider<ZodTypeProvider>();
+  const user = requireUser(s);
+
+  app.post(
+    '/auth/guest',
+    {
+      config: { rateLimit: { max: s.config.AUTH_GUEST_RATE_PER_MIN, timeWindow: '1 minute' } },
+      schema: { tags: ['auth'], summary: 'Start as a guest. Writes nothing until the guest buys.' },
+    },
+    async (_req, reply) => reply.status(201).send(await s.auth.guest()),
+  );
+
+  app.post(
+    '/auth/signup',
+    {
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['auth'],
+        summary: "Create an account. With a guest's refresh token as guestToken, that guest becomes the account.",
+        body: z.object({ email: Email, password: Password, guestToken: Token.optional() }),
+      },
+    },
+    async (req, reply) => reply.status(201).send(await s.auth.signup(req.body.email, req.body.password, req.body.guestToken)),
+  );
+
+  app.post(
+    '/auth/signin',
+    {
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['auth'],
+        summary: "Sign in. With a guest's refresh token as guestToken, the guest's orders move to this account.",
+        body: z.object({ email: Email, password: z.string().min(1).max(128), guestToken: Token.optional() }),
+      },
+    },
+    async (req) =>
+      s.auth.signin(req.body.email, req.body.password, clientIp(req, s.config.CLIENT_IP_HEADER), req.body.guestToken),
+  );
+
+  app.post(
+    '/auth/refresh',
+    {
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['auth'],
+        summary: 'Get a fresh access token. Refresh tokens can be reused, so tabs never race.',
+        body: z.object({ refreshToken: Token }),
+      },
+    },
+    async (req) => s.auth.refresh(req.body.refreshToken),
+  );
+
+  app.post(
+    '/auth/signout-everywhere',
+    {
+      preHandler: user,
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+      schema: { tags: ['auth'], summary: 'End every session of this account.', security: [{ userToken: [] }] },
+    },
+    async (req, reply) => {
+      if (req.user!.guest) throw new AppError(403, 'guest_not_allowed', 'Guests have nothing to sign out of.');
+      await s.auth.signoutEverywhere(req.user!.id);
+      return reply.status(204).send();
+    },
+  );
+
+  app.get(
+    '/me',
+    { preHandler: user, schema: { tags: ['auth'], summary: 'The current user.', security: [{ userToken: [] }] } },
+    async (req, reply) => reply.header('cache-control', 'no-store').send(await s.auth.user(req.user!)),
+  );
+}

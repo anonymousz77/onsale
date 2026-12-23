@@ -50,6 +50,8 @@ simulator work without a long-running process.
    | `MAINTENANCE_TOKEN` | random; same value as the GitHub secret below |
    | `DEMO_MODE` | `true` for the public demo (simulator, visitor resets, auto-reset) |
    | `CORS_ORIGIN` | the web URLs, comma-separated |
+   | `AUTH_SIGNING_KEY` | Ed25519 key for user tokens (generated like the ticket key below) |
+   | `AUTH_GUEST_RATE_PER_MIN` | optional; guests one IP may create per minute (default 20) |
 
    Generate secrets with `openssl rand -hex 32` and pipe them straight into
    `vercel env add NAME production`, so they never appear in your terminal history. The
@@ -60,7 +62,9 @@ simulator work without a long-running process.
      | vercel env add TICKET_SIGNING_KEY production
    ```
 
-   Changing it invalidates every ticket already issued.
+   Changing it invalidates every ticket already issued. `AUTH_SIGNING_KEY` is made the same
+   way (`| vercel env add AUTH_SIGNING_KEY production`); changing it signs everyone out, and
+   guests lose their guest identity.
 
    On Vercel (`VERCEL=1`) these default automatically: `PG_POOL_MAX=3`,
    `DATABASE_POOLER=transaction`, `MAINTENANCE_INTERVAL_MS=0`, `CLIENT_IP_HEADER=x-real-ip`,
