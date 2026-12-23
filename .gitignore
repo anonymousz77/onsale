@@ -17,3 +17,6 @@ dump.rdb
 
 .vercel
 .env*
+
+# Temporary compiled output from the Vercel entry test
+apps/api/.entry-check-*/
