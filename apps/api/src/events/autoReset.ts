@@ -1,4 +1,4 @@
-import type { Services } from '../app.js';
+import type { Services } from '../buildApp.js';
 import { resetEvent } from './reset.js';
 
 /**

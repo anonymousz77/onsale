@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import Stripe from 'stripe';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/buildApp.js';
 import { checkout } from '../src/checkout/checkout.js';
 import { StripePaymentProvider } from '../src/payments/provider.js';
 import { admitDirectly, firstSeats, reset, setup, type TestContext } from './helpers.js';

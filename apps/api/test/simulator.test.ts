@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServices } from '../src/app.js';
+import { createServices } from '../src/buildApp.js';
 import { resetEvent } from '../src/events/reset.js';
 import { MockPaymentProvider } from '../src/payments/provider.js';
 import { reset, setup, type TestContext } from './helpers.js';

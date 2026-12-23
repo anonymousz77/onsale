@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/buildApp.js';
 import { keys } from '../src/lib/redis.js';
 import { reset, setup, type TestContext } from './helpers.js';
 

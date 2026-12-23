@@ -5,7 +5,7 @@ import { attachDatabasePool } from '@vercel/functions';
 import { assertSchemaCurrent } from './db/migrate.js';
 import { ensureDatabase, ensureRedis, StartupError } from './db/preflight.js';
 import { createRedis } from './lib/redis.js';
-import { buildApp, createServices } from './app.js';
+import { buildApp, createServices } from './buildApp.js';
 import { startMaintenance } from './maintenance.js';
 
 loadEnvFiles();

@@ -3,7 +3,7 @@ import { createPool, type Db } from '../src/db/pool.js';
 import { migrate } from '../src/db/migrate.js';
 import { seedDemo } from '../src/db/seed.js';
 import { createRedis, keys, type Redis } from '../src/lib/redis.js';
-import { createServices, type Services } from '../src/app.js';
+import { createServices, type Services } from '../src/buildApp.js';
 import { resetEvent } from '../src/events/reset.js';
 import type { PaymentProvider } from '../src/payments/provider.js';
 import { MockPaymentProvider } from '../src/payments/provider.js';
