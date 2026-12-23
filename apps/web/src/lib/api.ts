@@ -20,6 +20,19 @@ export interface EventInfo {
   startsAt: string;
   onsaleAt: string;
   layout: SectionLayout[];
+  /** The real limits, so pages never print a made-up number. */
+  rules: EventRules;
+}
+
+export interface EventRules {
+  /** How long a hold keeps the seats. */
+  holdSeconds: number;
+  /** How long an admitted buyer may shop. */
+  passSeconds: number;
+  /** Seats one person may hold. */
+  maxSeats: number;
+  /** The configured let-in rate. */
+  admitPerSecond: number;
 }
 
 export interface CatalogSeat {
@@ -39,7 +52,7 @@ export interface Availability {
 }
 
 export type QueueStatus =
-  | { state: 'waiting'; position: number; ahead: number; etaSeconds: number; queueSize: number }
+  | { state: 'waiting'; position: number; ahead: number; etaSeconds: number; queueSize: number; letInPerSec: number }
   | { state: 'admitted'; expiresAt: number; accessToken: string }
   | { state: 'sold_out' }
   | { state: 'unknown' };
@@ -64,7 +77,15 @@ export interface Stats {
     capacity: number;
     held: number;
   };
-  simulator: { activeBots: number; enabled: boolean; maxBots: number };
+  simulator: {
+    activeBots: number;
+    /** Size of the current crowd run, 0 when none is running. */
+    runTotal: number;
+    /** When the next crowd may start (epoch ms), or null when it may start now. */
+    nextRunAt: number | null;
+    enabled: boolean;
+    maxBots: number;
+  };
   generatedAt: number;
 }
 
@@ -90,6 +111,8 @@ export interface OrderView {
   totalCents: number;
   failureReason: string | null;
   createdAt: string;
+  /** The test card used, or null before payment. */
+  paymentMethod: PaymentMethod | null;
   tickets: { seatId: string; code: string }[];
   ticketsPending: boolean;
   ticketsFailed: boolean;
@@ -124,6 +147,22 @@ export interface AdminProof {
   token: string;
   password: string;
 }
+
+/** The door's answer for a ticket let in. */
+export interface Admitted {
+  valid: true;
+  ticketId: string;
+  orderId: string;
+  seat: { id: string; section: string; row: string; number: number };
+  scannedAt: string;
+}
+
+/**
+ * Refusals come back as ApiError with these codes: invalid_ticket (400), wrong_event (409, body.ticketEvent
+ * { name, startsAt } when that event still exists), already_used (409, body.firstScannedAt) and
+ * ticket_not_found (404, after a demo reset).
+ */
+export type DoorRefusal = 'invalid_ticket' | 'wrong_event' | 'already_used' | 'ticket_not_found';
 
 export type PaymentMethod = 'pm_card_visa' | 'pm_card_chargeDeclined' | 'pm_card_visa_slow';
 
@@ -219,6 +258,10 @@ export const api = {
       token,
       idempotencyKey,
     }),
+
+  /** The door: lets a ticket in once; every later scan is refused as already_used. */
+  verify: (code: string, eventId: string) =>
+    request<Admitted>('/tickets/verify', { method: 'POST', body: JSON.stringify({ code, eventId }) }),
 
   /** In the demo anyone may; otherwise pass an admin's user token and password. */
   simulate: (eventId: string, bots: number, admin?: AdminProof) =>

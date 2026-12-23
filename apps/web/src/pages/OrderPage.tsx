@@ -1,171 +1,343 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
-import QRCode from 'qrcode';
-import { api, ApiError, money, type OrderView } from '../lib/api';
-import { formatDate, useEvent } from '../lib/hooks';
-import { loadOrderToken } from '../lib/orderTokens';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { api, ApiError, type EventInfo, type OrderView } from '../lib/api';
 import { useAuth, withUser } from '../lib/auth';
+import { useEvent } from '../lib/hooks';
+import { loadOrderToken, saveOrderToken } from '../lib/orderTokens';
+import { useFly } from '../lib/signal';
+import { say } from '../lib/say';
+import { StatePage } from '../components/StatePage';
+import { DemoLine } from '../components/Footer';
+import { Icon } from '../components/Icon';
+import { FlagButton } from '../ui/FlagButton';
+import { Ticket } from '../ui/Ticket';
+import { useMood } from '../ui/lights';
+import { reduced } from '../ui/motion';
+import { useCue, useWorld } from '../world/WorldStage';
+import { addToCalendar, copyPrivateLink, tokenFromHash, useJoinLine } from './order/actions';
+import { actName, cardWords, dayWords, dollars, orderNumber, plural, sectionNamer, seatWords, ticketSection, timeWords } from './order/words';
+import { useHouse } from './order/useHouse';
+import { CodeDialog, type Shown } from './order/CodeDialog';
+import './order.css';
+
+const NO_RETRY = [400, 401, 403, 404];
 
 /**
- * An order and its tickets, loaded from the API with the order token this browser saved at
- * checkout. It survives a refresh, a new tab or coming back later.
+ * An order and its tickets, read with the order token this browser saved at checkout (or brought by a private
+ * link), or by its signed-in owner. It survives a refresh, a new tab or coming back later.
  */
 export function OrderPage() {
   const { orderId = '' } = useParams();
-  const token = loadOrderToken(orderId);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const linkToken = tokenFromHash(location.hash);
+  const token = linkToken ?? loadOrderToken(orderId);
   const auth = useAuth();
   const { data: event } = useEvent();
-  const { data: order, error } = useQuery({
-    // The order token saved at checkout first; otherwise the signed-in owner may open it.
+
+  // A private link: keep its token in this browser, then take it out of the address bar.
+  useEffect(() => {
+    if (!linkToken) return;
+    saveOrderToken(orderId, linkToken);
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: location.state });
+  }, [linkToken, orderId, navigate, location.pathname, location.search, location.state]);
+
+  const { data: order, error, refetch, isFetching } = useQuery({
+    // The order token first; otherwise the signed-in owner may open it.
     queryKey: ['order', orderId, token ? 'order-token' : auth?.user.id],
     queryFn: () => (token ? api.order(orderId, token) : withUser((userToken) => api.order(orderId, userToken))),
     enabled: !!token || !!auth,
-    retry: (n, err) => !(err instanceof ApiError && [400, 401, 403, 404].includes(err.status)) && n < 2,
-    // Keep checking while the payment is being confirmed or the tickets are being issued.
+    retry: (n, err) => !(err instanceof ApiError && NO_RETRY.includes(err.status)) && n < 2,
+    // While the payment is confirmed or the tickets are issued: every second, then every 5 seconds.
     refetchInterval: (q) => {
       const o = q.state.data;
-      return o && (o.status === 'pending' || o.ticketsPending) ? 2000 : false;
+      if (!o || !(o.status === 'pending' || o.ticketsPending)) return false;
+      return q.state.dataUpdateCount < 10 ? 1000 : 5000;
     },
   });
 
   if (!token && !auth) {
     return (
-      <Message title="Order not found here">
-        This order isn’t saved in this browser. <Link to="/signin">Sign in</Link>, or open it on the device you bought on.
-      </Message>
+      <StatePage
+        flag="O"
+        heading="We can’t find that order"
+        action={<FlagButton onClick={() => navigate('/signin', { state: { from: location.pathname } })}>Sign in</FlagButton>}
+      >
+        <p>It isn’t saved in this browser. Open it on the device you bought on, or sign in to the account that bought it.</p>
+      </StatePage>
     );
   }
   if (error) {
     const status = error instanceof ApiError ? error.status : 0;
-    if (status === 404) return <Message title="Order not found">{error.message}</Message>;
-    if (status === 401 || status === 403) return <Message title="Link not valid">{error.message}</Message>;
-    return <Message title="Can’t load your order">{error.message}</Message>;
-  }
-  if (!order || !event) {
+    const mine = <FlagButton onClick={() => navigate('/tickets')}>My tickets</FlagButton>;
+    if (status === 404)
+      return (
+        <StatePage flag="O" heading="We can’t find that order" action={mine}>
+          <p>This demo resets itself now and then, and old orders go with it.</p>
+        </StatePage>
+      );
+    if (status === 401 || status === 403)
+      return (
+        <StatePage flag="L" heading="This link doesn’t work any more" action={mine}>
+          <p>Private links last 30 days and only open the order they were made for.</p>
+        </StatePage>
+      );
     return (
-      <div className="center-msg">
-        <p>Loading your order…</p>
-      </div>
+      <StatePage
+        flag="F"
+        heading="We can’t reach your order right now"
+        action={<FlagButton progress={isFetching ? { step: 0, of: 1, label: 'Trying again…' } : null} onClick={() => void refetch()}>Try again</FlagButton>}
+      >
+        <p>Your order is safe on the server. Check your connection, then try again.</p>
+      </StatePage>
     );
   }
-
+  if (!order || !event) return <OrderLoading />;
   if (order.status === 'pending') {
     return (
-      <Message title="Confirming your payment">
-        This usually takes a few seconds. This page updates by itself, and you won’t be charged twice.
-      </Message>
+      <StatePage flag="D" heading="Your payment is still being confirmed">
+        <p role="status">You don’t need to do anything. This page checks by itself and usually settles within 90 seconds.</p>
+      </StatePage>
     );
   }
-  if (order.status === 'failed') {
+  if (order.status === 'failed') return <PaymentFailed reason={order.failureReason} />;
+  if (order.ticketsFailed) {
     return (
-      <Message title="Payment didn’t go through">
-        <span>{order.failureReason ?? 'The payment failed.'}</span> You weren’t charged, and the seats went back on sale.
-      </Message>
+      <StatePage
+        flag="V"
+        heading="Your order is safe, but a ticket got stuck"
+        action={<FlagButton progress={isFetching ? { step: 0, of: 1, label: 'Checking…' } : null} onClick={() => void refetch()}>Check again</FlagButton>}
+      >
+        <p>You’ve paid and the seats are yours. We keep trying to print them.</p>
+        <p className="od-no">Order {orderNumber(order.orderId)}</p>
+      </StatePage>
     );
   }
+  return <OrderShow order={order} event={event} />;
+}
 
-  const sectionName = new Map(event.layout.map((s) => [s.id, s.name]));
-  const seatLabel = (s: OrderView['seats'][number]) =>
-    `${sectionName.get(s.section) ?? s.section}, row ${s.row}, seat ${s.number}`;
-  const seatById = new Map(order.seats.map((s) => [s.id, s]));
-  const [act] = event.name.split(' — ');
-
+function PaymentFailed({ reason }: { reason: string | null }) {
+  const line = useJoinLine();
   return (
-    <section className="confirm">
-      <article className="ticket stub" aria-labelledby="stub-heading">
-        <div className="ticket-top">
-          <p className="fineprint">You’re going</p>
-          <h1 id="stub-heading">{act}</h1>
-          <dl>
-            <dt>When</dt>
-            <dd>{formatDate(event.startsAt)}</dd>
-            <dt>Where</dt>
-            <dd>{event.venue}</dd>
-            <dt>Seats</dt>
-            <dd>
-              {order.seats.map((s) => (
-                <div key={s.id}>{seatLabel(s)}</div>
-              ))}
-            </dd>
-          </dl>
-        </div>
-        <div className="ticket-bottom">
-          <dl>
-            <dt>Tickets</dt>
-            <dd>{money(order.subtotalCents)}</dd>
-            <dt>Fees</dt>
-            <dd>{money(order.feesCents)}</dd>
-            <dt>Paid</dt>
-            <dd>{money(order.totalCents)}</dd>
-            <dt>Order</dt>
-            <dd>{order.orderId.slice(0, 8).toUpperCase()}</dd>
-          </dl>
-        </div>
-      </article>
-
-      <h2>Your tickets</h2>
-      {order.ticketsPending && (
-        <p className="notice info" role="status">
-          Your tickets are on their way. This page updates by itself.
-        </p>
-      )}
-      {order.ticketsFailed && (
-        <p className="notice" role="alert">
-          Your order is paid and your seats are yours, but issuing the tickets failed. We’re on it; check back soon.
-        </p>
-      )}
-      <ul className="ticket-list">
-        {order.tickets.map((t) => {
-          const seat = seatById.get(t.seatId);
-          return (
-            <li key={t.seatId} className="ticket">
-              <div className="ticket-top">
-                <p className="fineprint">Show this at the door</p>
-                <p>{seat ? seatLabel(seat) : 'Seat'}</p>
-              </div>
-              <div className="ticket-bottom">
-                <TicketQr code={t.code} label={seat ? seatLabel(seat) : 'your seat'} />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+    <StatePage
+      flag="N"
+      heading="The payment didn’t go through"
+      action={
+        <>
+          <FlagButton progress={line.busy ? { step: 0, of: 1, label: 'Getting you in line…' } : null} onClick={() => void line.join()}>
+            Get back in line
+          </FlagButton>
+          {line.error && <p className="od-err" role="alert">{line.error}</p>}
+        </>
+      }
+    >
       <p>
-        <Link to="/ops">See where your order landed in the live onsale</Link>
+        {reason ? `${reason.replace(/\.?$/, '.')} ` : ''}Your seats were released.
       </p>
+    </StatePage>
+  );
+}
+
+function OrderLoading() {
+  useFly('D', 'Your order');
+  return (
+    <section className="od" aria-busy="true">
+      <p className="sr" role="status">Loading your order…</p>
+      <div className="od-say" aria-hidden>
+        <div className="sk-bone od-bone-h" />
+        <div className="sk-bone od-bone-p" />
+      </div>
+      <div className="od-side" aria-hidden>
+        <div className="sk-bone od-bone-t" />
+        <div className="sk-bone od-bone-t" />
+      </div>
     </section>
   );
 }
 
-function TicketQr({ code, label }: { code: string; label: string }) {
-  const [src, setSrc] = useState<string | null>(null);
+const SHOWN = 'onsale.shown';
+/** The show plays once, coming from the till: an order paid in the last ten minutes that this browser hasn't shown yet. */
+function useFirstShow(orderId: string, createdAt: string) {
+  const [show] = useState(() => {
+    if (reduced()) return false;
+    try {
+      const seen = JSON.parse(localStorage.getItem(SHOWN) ?? '[]') as unknown;
+      if (Array.isArray(seen) && seen.includes(orderId)) return false;
+    } catch {
+      /* nothing remembered */
+    }
+    return Date.now() - Date.parse(createdAt) < 10 * 60_000;
+  });
   useEffect(() => {
-    let live = true;
-    QRCode.toDataURL(code, { errorCorrectionLevel: 'M', margin: 1, width: 220 })
-      .then((url) => live && setSrc(url))
-      .catch(() => live && setSrc(null));
-    return () => {
-      live = false;
-    };
-  }, [code]);
-  return src ? (
-    <img className="ticket-qr" src={src} width={220} height={220} alt={`Ticket QR code for ${label}`} />
-  ) : (
-    <div className="ticket-qr" aria-hidden="true" />
-  );
+    try {
+      const seen = JSON.parse(localStorage.getItem(SHOWN) ?? '[]') as unknown;
+      const list = Array.isArray(seen) ? (seen as string[]).filter((id) => id !== orderId) : [];
+      localStorage.setItem(SHOWN, JSON.stringify([...list, orderId].slice(-20)));
+    } catch {
+      /* private window: it plays again next time */
+    }
+  }, [orderId]);
+  return show;
 }
 
-function Message({ title, children }: { title: string; children: React.ReactNode }) {
+/** Paid: the lights go down, the follow-spot finds my row, one ticket per seat. */
+function OrderShow({ order, event }: { order: OrderView; event: EventInfo }) {
+  const codes = new Map(order.tickets.map((t) => [t.seatId, t.code]));
+  const issuing = order.ticketsPending || order.seats.some((s) => !codes.has(s.id));
+  const flag = issuing ? 'D' : 'C';
+  useFly(flag, issuing ? 'Tickets on their way' : 'You’re going');
+  useMood('down');
+  const show = useFirstShow(order.orderId, order.createdAt);
+  const w = useWorld();
+  const house = useHouse(order.eventId, order.seats.map((s) => s.id));
+  const { states, mine, broken } = house;
+
+  useCue(
+    (k) => {
+      k.reset();
+      k.setFlag(flag);
+      if (broken) return void k.cue('order');
+      if (!states) return; // stay over the seats until the house is known: coming from the till, the camera is already there
+      k.setSeats(states);
+      const mid = mine[mine.length >> 1];
+      if (mid === undefined) return void k.cue('order');
+      k.follow(mid, 1.2 + mine.length * 0.4);
+      void k.overSeat(mid, 1.8, innerWidth < 900 ? [0, 0.27] : [-0.2, 0.1]);
+    },
+    [states, mine, broken, flag],
+  );
+
+  const was = useRef(issuing);
+  useEffect(() => {
+    if (was.current && !issuing) say(`Your ${order.seats.length === 1 ? 'ticket is' : 'tickets are'} ready.`);
+    was.current = issuing;
+  }, [issuing, order.seats.length]);
+
+  const name = sectionNamer(event);
+  const act = actName(event);
+  const no = orderNumber(order.orderId);
+  const count = plural(order.seats.length, 'ticket');
+  const light = w && mine.length ? (house.oneRow ? ' That’s your row under the light.' : ' Those are your seats under the light.') : '';
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [at, setAt] = useState(0);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const card = cardWords(order.paymentMethod);
+
   return (
-    <div className="center-msg">
-      <div>
-        <h1>{title}</h1>
-        <p>{children}</p>
-        <p style={{ marginTop: 16 }}>
-          <Link to="/">Back to the event</Link>
-        </p>
+    <section className="od" data-show={show || undefined} aria-labelledby="od-h">
+      <div className="od-say">
+        <h1 id="od-h" tabIndex={-1}>You’re going</h1>
+        {issuing ? (
+          <p role="status">
+            {count}, paid {dollars(order.totalCents)}. Your tickets are on their way.
+          </p>
+        ) : (
+          <p>
+            {count}, paid {dollars(order.totalCents)}.{light && <span className="od-light">{light}</span>}
+          </p>
+        )}
+        <DemoLine className="od-demo" />
       </div>
-    </div>
+
+      <div className="od-side">
+        <ol
+          className="od-tickets solid"
+          aria-label="Your tickets"
+          data-many={order.seats.length > 2 || undefined}
+          tabIndex={order.seats.length > 1 ? 0 : undefined}
+          onScroll={(e) => {
+            const el = e.currentTarget, first = el.firstElementChild as HTMLElement | null;
+            if (!first || el.scrollWidth <= el.clientWidth) return;
+            setAt(Math.min(order.seats.length - 1, Math.round(el.scrollLeft / (first.offsetWidth + 12))));
+          }}
+        >
+          {order.seats.map((s, i) => {
+            const section = ticketSection(name(s.section)), code = codes.get(s.id) ?? null;
+            const seatName = `${/^\d/.test(section) ? `Section ${section}` : section}, Row ${s.row}, Seat ${s.number}`;
+            return (
+              <li key={s.id} style={{ '--i': i } as CSSProperties}>
+                <Ticket
+                  section={section}
+                  row={s.row}
+                  seat={s.number}
+                  event={act}
+                  when={dayWords(event.startsAt)}
+                  where={event.venue}
+                  order={no}
+                  code={code}
+                  onShow={code ? () => setShown({ code, section, row: s.row, seat: s.number, name: seatName }) : undefined}
+                />
+              </li>
+            );
+          })}
+        </ol>
+        {order.seats.length > 1 && (
+          <p className="od-count tnum" aria-hidden>
+            {at + 1} of {order.seats.length}
+          </p>
+        )}
+
+        <div className="od-acts">
+          <button type="button" className="od-link" onClick={() => addToCalendar(event, order, name)}>
+            Add to calendar
+          </button>
+          <button type="button" className="od-link" onClick={() => void copyPrivateLink(order.orderId).then(setCopied)}>
+            {copied ? 'Link copied' : 'Copy private link'}
+          </button>
+          <Link className="od-link" to="/door">
+            Try them at the door
+          </Link>
+          <Link className="od-link" to="/ops">
+            See it in Live ops
+          </Link>
+        </div>
+
+        <details className="od-receipt solid">
+          <summary>
+            Receipt
+            <Icon name="chevron" />
+          </summary>
+          <dl>
+            <div className="od-seats">
+              <dt>Seats</dt>
+              <dd>{seatWords(order.seats, name)}</dd>
+            </div>
+            <div>
+              <dt>{count}</dt>
+              <dd className="tnum">{dollars(order.subtotalCents)}</dd>
+            </div>
+            <div>
+              <dt>Fees</dt>
+              <dd className="tnum">{dollars(order.feesCents)}</dd>
+            </div>
+            <div className="od-total">
+              <dt>Total</dt>
+              <dd className="tnum">{dollars(order.totalCents)}</dd>
+            </div>
+            {card && (
+              <div>
+                <dt>Paid with</dt>
+                <dd>{card}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Time</dt>
+              <dd className="tnum">{timeWords(order.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>Order</dt>
+              <dd className="od-mono">{no}</dd>
+            </div>
+          </dl>
+        </details>
+      </div>
+      <CodeDialog shown={shown} onClose={() => setShown(null)} />
+    </section>
   );
 }

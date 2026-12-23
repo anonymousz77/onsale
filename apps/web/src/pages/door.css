@@ -1,0 +1,65 @@
+/* The door. While it is open the ground changes at once, never in the house lights' five steps. */
+html[data-door] { transition: none; }
+html[data-door='yes'] { --ground: var(--green); }
+html[data-door='no'] { --ground: var(--red-2); }
+
+.dr { position: relative; min-height: calc(100dvh - var(--head)); }
+/* Without 3D the still picture would hide the colour: the same ground, drawn in front of it. */
+.dr-ground { position: fixed; inset: 0; z-index: -1; background: var(--ground); }
+
+/* ---- the answer ---- */
+.dr-res { position: absolute; right: 40px; top: 90px; width: min(660px, 46vw); color: var(--text); }
+.dr[data-tone='yes'], .dr[data-tone='no'] { --text: #fff; --focus: #fff; }
+.dr-res h1 { font-size: var(--d-xl); outline: 0; }
+.dr-out { display: contents; }
+.dr-lines { display: grid; margin-top: 18px; max-width: none; font: 600 1.5rem/1.4 var(--body); }
+.dr-res .fb { margin-top: 28px; }
+.dr-demo-res { margin-top: 20px; }
+.dr .cap { color: var(--ink); background: var(--white); }
+[data-lights='down'] .dr[data-tone='sky'] .cap { color: var(--text); background: var(--panel); }
+
+/* ---- waiting: the gate on the left, the scanner on the right ---- */
+.dr-panel { position: absolute; top: 0; right: 0; display: flex; flex-direction: column; align-items: flex-start; width: 468px; min-height: 100%; padding: 26px 24px 28px; background: var(--panel); color: var(--text); }
+.dr-panel h1 { font-size: var(--d-md); }
+.dr-cam { position: relative; display: grid; place-items: center; width: 100%; max-width: 420px; aspect-ratio: 16 / 9; margin-top: 18px; overflow: hidden; background: var(--ink); color: #fff; }
+.dr-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.dr-cam[data-on] video { opacity: 1; }
+.dr-cam-say { position: relative; padding: 0 24px; font-weight: 600; text-align: center; }
+.dr-cam[data-on] .dr-cam-say { align-self: end; margin-bottom: 12px; padding: 6px 12px 8px; background: var(--ink); }
+.dr-cam-act { margin-top: 16px; }
+.dr-warn { margin-top: 12px; color: var(--bad); font-weight: 600; }
+.dr-h2 { display: block; margin-top: 24px; font: 400 var(--d-sm)/1.1 var(--display); }
+.dr-fine { margin-top: 6px; font-size: var(--t-sm); color: var(--text-2); }
+.dr-tks { display: grid; gap: 8px; width: 100%; margin: 12px 0 0; padding: 0; list-style: none; max-height: 160px; overflow: auto; }
+.dr-tk { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 0 16px; border: 0; background: var(--tint); color: var(--text); font: 700 var(--t-md)/1.2 var(--body); text-align: left; cursor: pointer; }
+@media (hover: hover) { .dr-tk:not(:disabled):hover { background: var(--text); color: var(--panel); } }
+.dr-tk:disabled { cursor: default; opacity: 0.6; }
+.dr-bone { height: 48px; }
+.dr-empty { margin-top: 12px; }
+.dr-empty a { font-weight: 700; }
+.dr-paste { width: 100%; }
+.dr-row { display: flex; gap: 8px; margin-top: 10px; }
+.dr-row input { flex: 1; min-width: 0; height: 48px; padding: 0 12px; border: 0; border-bottom: 3px solid var(--edge); background: var(--tint); color: var(--text); font: 500 1rem/1 var(--mono); }
+.dr-row .btn2 { flex: none; }
+.dr-row .btn2:disabled { opacity: 0.6; cursor: default; }
+@media (hover: hover) { .dr-row .btn2:disabled:hover { background: none; color: var(--text); } }
+.dr-demo { margin-top: auto; padding-top: 20px; color: var(--text-2); }
+
+@media (max-width: 900px) {
+  .dr-panel { position: relative; width: auto; min-height: 0; margin-top: 46dvh; }
+  .dr-res { width: 52vw; }
+  .dr-res h1 { font-size: 3.5rem; }
+}
+@media (max-width: 600px) {
+  .dr-panel { padding: 22px 18px calc(24px + env(safe-area-inset-bottom)); }
+  .dr-cam { max-width: none; }
+  .dr-cam-act, .dr-cam-act .fb { width: 100%; }
+  /* On a phone the answer is a solid block of its colour under the gate, so the words never sit on the quay. */
+  .dr { display: flex; flex-direction: column; }
+  .dr-out { display: block; margin-top: auto; padding: 24px 18px calc(24px + env(safe-area-inset-bottom)); background: var(--ground); }
+  .dr-res { position: relative; inset: auto; width: auto; }
+  .dr-res h1 { font-size: 3.25rem; }
+  .dr-lines { font-size: var(--t-lg); margin-top: 12px; }
+  .dr-res .fb { margin-top: 20px; width: 100%; }
+  .dr-out .cap { position: static; display: inline-block; margin-top: 20px; font-size: var(--t-sm); }
+}

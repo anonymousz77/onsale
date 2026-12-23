@@ -258,7 +258,12 @@ Work on top of the original project, newest last. Each item is its own commit wi
   in the browser; `/orders/:id` reads the order from the server, settles a stuck payment
   on the spot, and shows one QR code per ticket.
 - **Door check:** `POST /tickets/verify` admits a genuine ticket for tonight's event
-  once, then answers "already used" with the time of the first scan.
+  once, then answers "already used" with the time of the first scan. A ticket for another
+  night names that event and its date.
+- **No made-up numbers on screen:** `GET /events/:id` carries the real `rules` (hold time,
+  shopping time, seats per person, let-in rate); a place in line carries the measured
+  `letInPerSec`; `/stats` gives the running crowd's size (`simulator.runTotal`) and when
+  the next one may start (`simulator.nextRunAt`); an order says which test card paid.
 - **Smaller fixes:** Lua scripts are sent by hash (EVALSHA); the seat map stops asking
   Redis about the sold set on every read; the queue estimate follows the rate people are
   actually let in once the store is full; checkout extends the cart with its holds; a
