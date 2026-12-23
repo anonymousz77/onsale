@@ -28,9 +28,41 @@ does all of the above on a fresh runner with 2,000 buyers and 2,000 landing brow
 the sales, and uploads the k6 summary as an artifact. It only ever targets the local stack it
 starts on the runner.
 
-## Latest result
+## Latest result: buyers plus landing-page traffic
 
-2,000 buyers competing for 696 seats. One API process, Postgres 16, Redis 7 and k6 itself
+The **Load test** workflow on GitHub Actions (`ubuntu-24.04`, 2 vCPU, 8 GB): 2,000 buyers and
+2,000 landing-page browsers at once, so 4,000 virtual users, one API process, Postgres, Redis and
+k6 all on one machine. The same workflow and settings ran before the fixes (the baseline) and
+after them (the final run). Each buyer now also creates a guest identity first.
+
+| | Baseline ([run](https://github.com/anonymousz77/onsale/actions/runs/50652434481)) | Final ([run](https://github.com/anonymousz77/onsale/actions/runs/51322267514)) |
+| --- | --- | --- |
+| Seats sold | 687 / 696 | **696 / 696** |
+| Seats sold more than once | 0 | **0** |
+| Orders whose total ≠ their seats | 0 | **0** |
+| People with more than 8 seats | (no limit yet) | **0** |
+| Unexpected HTTP errors | 0 of 80,973 | **0** of 116,260 |
+| Paid orders (declined) | 294 (20) | 299 (18) |
+| Buyers told "sold out" | 1,450 | 1,381 |
+| Throughput | 731 req/s | 1,025 req/s |
+| Checkout p95 (median) | 47.3 s (27.8 s) | **5.17 s** (4.0 s) |
+| `/stats` p95 | 10.7 s | **706 ms** |
+| Event page p95 | 6.6 s | 4.72 s |
+| Seat hold p95 | 1.54 s | 1.83 s |
+| Seat availability p95 | 1.11 s | 818 ms |
+| Queue poll p95 | 807 ms | 1.14 s |
+| Time in waiting room p95 | 41.5 s | **26.1 s** |
+| Guest identity p95 | (not yet) | 4.85 s |
+
+Reading it: the baseline's landing-page polling shared the Postgres pool with checkout and
+starved it. One shared `/stats` snapshot per second and a cached event page gave that pool back
+to checkout, and checkout p95 fell from 47 s to 5 s, with every seat sold. The remaining tail is
+the machine itself: 4,000 virtual users and the whole stack share 2 CPUs, so requests that land
+in the first seconds (guest identities, event pages) queue behind each other. Nothing failed.
+
+## Earlier result: buyers only
+
+2,000 buyers competing for 696 seats, with no landing-page traffic (the upstream project's run). One API process, Postgres 16, Redis 7 and k6 itself
 all on the **same 2 vCPU machine** (CPU was ~90% busy during the spike, so tail latencies
 include contention from the load generator).
 
