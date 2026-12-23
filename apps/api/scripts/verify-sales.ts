@@ -1,10 +1,12 @@
 /**
  * Post-load-test audit, straight against the system of record.
- * Exits non-zero if any seat was sold more than once or money and inventory disagree.
+ * Exits non-zero if any seat was sold more than once, money and inventory disagree, anyone
+ * bought more than 8 seats for one event, or a per-person total disagrees with its orders.
  */
 import { loadConfig } from '../src/config.js';
 import { createPool } from '../src/db/pool.js';
 import { priceSeats } from '../src/checkout/pricing.js';
+import { MAX_SEATS_PER_PERSON } from '../src/checkout/limits.js';
 
 const db = createPool(loadConfig().DATABASE_URL);
 
@@ -20,6 +22,25 @@ const { rows: orders } = await db.query<{ id: string; total_cents: number; faces
    WHERE o.status = 'paid' GROUP BY o.id`);
 const mispriced = orders.filter((o) => priceSeats(o.faces).totalCents !== o.total_cents);
 
+// Simulator bots have no user, so they are outside both checks.
+const { rows: overLimit } = await db.query(`
+  SELECT o.event_id, o.user_id, count(*)::int AS seats
+    FROM orders o JOIN order_seats os ON os.order_id = o.id
+   WHERE o.status = 'paid' AND o.user_id IS NOT NULL
+   GROUP BY o.event_id, o.user_id HAVING count(*) > ${MAX_SEATS_PER_PERSON}`);
+
+// A failed order has no order_seats left, so counting order_seats counts paid and pending orders.
+const { rows: driftedTotals } = await db.query(`
+  WITH counted AS (
+    SELECT o.event_id, o.user_id, count(os.seat_id)::int AS seats
+      FROM orders o JOIN order_seats os ON os.order_id = o.id
+     WHERE o.user_id IS NOT NULL
+     GROUP BY o.event_id, o.user_id)
+  SELECT coalesce(t.event_id, c.event_id) AS event_id, coalesce(t.user_id, c.user_id) AS user_id,
+         coalesce(t.seats, 0) AS recorded, coalesce(c.seats, 0) AS counted
+    FROM event_purchase_totals t FULL JOIN counted c ON c.event_id = t.event_id AND c.user_id = t.user_id
+   WHERE coalesce(t.seats, 0) <> coalesce(c.seats, 0)`);
+
 const { rows: [summary] } = await db.query(`
   SELECT (SELECT count(*) FROM seats)::int AS capacity,
          (SELECT count(*) FROM order_seats os JOIN orders o ON o.id = os.order_id WHERE o.status = 'paid')::int AS sold,
@@ -30,5 +51,8 @@ const { rows: [summary] } = await db.query(`
 console.table(summary);
 console.log(`Seats sold more than once: ${dupes.length}`);
 console.log(`Orders whose total does not match their seats: ${mispriced.length}`);
+console.log(`People with more than ${MAX_SEATS_PER_PERSON} paid seats for one event: ${overLimit.length}`);
+console.log(`Per-person totals that disagree with their orders: ${driftedTotals.length}`);
 await db.end();
-process.exit(dupes.length === 0 && mispriced.length === 0 ? 0 : 1);
+const ok = dupes.length === 0 && mispriced.length === 0 && overLimit.length === 0 && driftedTotals.length === 0;
+process.exit(ok ? 0 : 1);

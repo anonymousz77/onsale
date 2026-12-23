@@ -43,6 +43,7 @@ export async function transition(
   const { rows } = await tx.query<{
     event_id: string;
     session_id: string;
+    user_id: string | null;
     subtotal_cents: number;
     fees_cents: number;
     total_cents: number;
@@ -50,7 +51,7 @@ export async function transition(
     `UPDATE orders
         SET status = $3, failure_reason = $4, updated_at = now()
       WHERE id = $1 AND status = $2
-      RETURNING event_id, session_id, subtotal_cents, fees_cents, total_cents`,
+      RETURNING event_id, session_id, user_id, subtotal_cents, fees_cents, total_cents`,
     [orderId, from, to, to === 'failed' ? reason : null],
   );
   const order = rows[0];
@@ -72,6 +73,16 @@ export async function transition(
     orderId,
     JSON.stringify({ orderId, eventId: order.event_id }),
   ]);
+  // A failure gives the seats back to the buyer's allowance, before order_seats goes, so it
+  // takes the totals lock after the order's, in the same order as checkout (accounts.md, section 5).
+  if (to === 'failed' && order.user_id) {
+    await tx.query(
+      `UPDATE event_purchase_totals
+          SET seats = GREATEST(seats - (SELECT count(*)::int FROM order_seats WHERE order_id = $1), 0)
+        WHERE event_id = $2 AND user_id = $3`,
+      [orderId, order.event_id, order.user_id],
+    );
+  }
   // A failure frees the seats' unique slots; the buyer's Redis holds stay, so they can retry.
   const seats =
     to === 'failed'

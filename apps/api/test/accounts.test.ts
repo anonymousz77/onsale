@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/buildApp.js';
+import { checkout } from '../src/checkout/checkout.js';
+import { resetEvent } from '../src/events/reset.js';
 import { admitNow, firstSeats, reset, setup, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
@@ -101,5 +103,64 @@ describe('orders belong to their buyer', () => {
     const other = await app.inject({ url: `/orders/${aliceOrder}`, headers: bearer(bob.token) });
     expect(other.statusCode).toBe(403);
     expect(other.json().error.code).toBe('forbidden');
+  });
+});
+
+describe('at most 8 seats per person per event', () => {
+  const totalOf = async (userId: string) =>
+    (
+      await ctx.db.query('SELECT seats FROM event_purchase_totals WHERE event_id = $1 AND user_id = $2', [ctx.eventId, userId])
+    ).rows[0]?.seats ?? 0;
+  const order = (userId: string, seatIds: string[], paymentMethod = 'pm_card_visa') =>
+    checkout(ctx.services, { eventId: ctx.eventId, session: userId, userId, idempotencyKey: randomUUID(), seatIds, paymentMethod });
+
+  it('two orders at once that together pass 8 seats: exactly one goes through', async () => {
+    const u = await guest();
+    await ctx.db.query('INSERT INTO users (id) VALUES ($1)', [u.id]);
+    await ctx.db.query('INSERT INTO event_purchase_totals (event_id, user_id, seats) VALUES ($1, $2, 1)', [ctx.eventId, u.id]);
+    const seats = await firstSeats(ctx, 8);
+    await ctx.services.holds.hold(ctx.eventId, u.id, seats);
+
+    const results = await Promise.all([order(u.id, seats.slice(0, 4)), order(u.id, seats.slice(4))]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    const refused = results.find((r) => r.statusCode === 409)!;
+    expect(refused.body).toMatchObject({ error: { code: 'limit_reached', remaining: 3 } });
+    expect(await totalOf(u.id)).toBe(5);
+    const orders = await ctx.db.query('SELECT count(*)::int AS n FROM orders WHERE user_id = $1', [u.id]);
+    expect(orders.rows[0].n).toBe(1); // the refused one left no order behind
+  });
+
+  it('a declined order gives its seats back to the allowance', async () => {
+    const u = await guest();
+    const seats = await firstSeats(ctx, 3);
+    await ctx.services.holds.hold(ctx.eventId, u.id, seats);
+    expect((await order(u.id, seats, 'pm_card_chargeDeclined')).statusCode).toBe(402);
+    expect(await totalOf(u.id)).toBe(0);
+  });
+
+  it('the cart refuses more seats than are left, and says how many are left', async () => {
+    const u = await guest();
+    await buy(u.token, 6, 0);
+    const queueToken = (await join(u.token)).json().queueToken;
+    await admitNow(ctx);
+    const pass = (await app.inject({ url: `/events/${ctx.eventId}/queue/status`, headers: bearer(queueToken) })).json().accessToken;
+    const tooMany = await app.inject({
+      method: 'PUT',
+      url: `/events/${ctx.eventId}/cart`,
+      headers: bearer(pass),
+      payload: { seatIds: await firstSeats(ctx, 3, 20) },
+    });
+    expect(tooMany.statusCode).toBe(409);
+    expect(tooMany.json().error).toMatchObject({ code: 'limit_reached', remaining: 2 });
+    const cart = await app.inject({ url: `/events/${ctx.eventId}/cart`, headers: bearer(pass) });
+    expect(cart.json()).toMatchObject({ seatIds: [], remaining: 2 });
+  });
+
+  it('a reset clears everyone\'s totals', async () => {
+    const u = await guest();
+    await buy(u.token, 2, 0);
+    expect(await totalOf(u.id)).toBe(2);
+    await resetEvent(ctx.services, ctx.eventId);
+    expect(await totalOf(u.id)).toBe(0);
   });
 });

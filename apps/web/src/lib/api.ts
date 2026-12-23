@@ -171,7 +171,7 @@ export const api = {
   catalog: (eventId: string) => request<{ seats: CatalogSeat[] }>(`/events/${eventId}/seats`),
   availability: (eventId: string) => request<Availability>(`/events/${eventId}/availability`),
   cart: (eventId: string, token: string) =>
-    request<{ seatIds: string[]; expiresAt: number | null }>(`/events/${eventId}/cart`, { token }),
+    request<{ seatIds: string[]; expiresAt: number | null; remaining: number }>(`/events/${eventId}/cart`, { token }),
   stats: (eventId: string) => request<Stats>(`/events/${eventId}/stats`),
 
   guest: () => request<AuthSession>('/auth/guest', { method: 'POST', body: '{}' }),
