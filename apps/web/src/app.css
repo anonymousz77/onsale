@@ -90,3 +90,8 @@ input { caret-color: var(--text); }
   .st .cap { position: static; align-self: flex-end; width: min(620px, 52vw); margin-top: 24px; }
 }
 .om-id { margin-top: 2px; font-size: 0.8125rem; } .om-id code { font: 500 0.8125rem/1.3 var(--mono); }
+
+/* A flag button that can't be pressed yet: grey cloth, no fold, grey words. Pages may tint it their own way. */
+.fb:disabled { cursor: not-allowed; color: var(--text-2); }
+.fb:disabled .fb-cloth { --fold: 0px; background: var(--meter); }
+.fb:disabled .fb-fold { opacity: 0; }
