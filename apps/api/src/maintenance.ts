@@ -3,6 +3,7 @@ import { reconcilePending, STALE_AFTER_SEC } from './checkout/reconciler.js';
 import { withRedisLock } from './lib/lock.js';
 import { keys } from './lib/redis.js';
 import { maybeAutoReset } from './events/autoReset.js';
+import type { DrainResult } from './outbox/outbox.js';
 
 /** The lock lapses on its own if a run dies, so a crashed instance never blocks the others. */
 const LOCK_TTL_MS = 60_000;
@@ -16,6 +17,8 @@ export interface MaintenanceResult {
   purgedKeys?: number;
   /** Demo events put back on sale in this run. */
   autoReset?: string[];
+  /** Outbox rows handled in this run (tickets issued and the like). */
+  outbox?: DrainResult;
 }
 
 /**
@@ -29,7 +32,10 @@ export interface MaintenanceResult {
  * instances, through a Redis lock that only its owner releases.
  */
 export async function runMaintenance(
-  s: Pick<Services, 'config' | 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics' | 'events' | 'simulator'>,
+  s: Pick<
+    Services,
+    'config' | 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics' | 'events' | 'simulator' | 'outbox'
+  >,
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<MaintenanceResult> {
   const outcome = await withRedisLock(s.redis, keys.maintenanceLock(), LOCK_TTL_MS, async () => {
@@ -41,6 +47,8 @@ export async function runMaintenance(
       [STALE_AFTER_SEC],
     );
     if (rows[0]?.stale) result.reconciled = await reconcilePending(s, { signal });
+    // One indexed query when there is nothing to do.
+    if (!signal?.aborted) result.outbox = await s.outbox.drain();
     if (!signal?.aborted && (await s.redis.set(keys.purgeGate(), '1', 'PX', PURGE_EVERY_MS, 'NX')) === 'OK') {
       result.purgedKeys = await s.idempotency.purgeOlderThan(24);
     }
@@ -64,9 +72,7 @@ const TRIGGER_EVERY_MS = 30_000;
  * hasn't tried for 30 s, and only the instance that wins the gate runs maintenance, in the
  * background (waitUntil on Vercel) so the response is never delayed.
  */
-export function createMaintenanceTrigger(
-  s: Parameters<typeof runMaintenance>[0] & Pick<Services, 'background'>,
-): () => void {
+export function createMaintenanceTrigger(s: Parameters<typeof runMaintenance>[0] & Pick<Services, 'background'>): () => void {
   let nextTryAt = 0;
   return () => {
     const now = Date.now();

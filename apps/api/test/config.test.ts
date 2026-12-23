@@ -1,6 +1,9 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { redisTls } from '../src/lib/redis.js';
+
+const ticketKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
 
 describe('config', () => {
   it('rejects a pasted redis-cli command without echoing the password', () => {
@@ -16,9 +19,22 @@ describe('config', () => {
     expect(message).not.toContain(secret);
   });
 
+  it('refuses to start in production without TICKET_SIGNING_KEY, and makes a throwaway one for development and test', () => {
+    expect(() => loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64) })).toThrow(/TICKET_SIGNING_KEY/);
+    expect(
+      loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64), TICKET_SIGNING_KEY: ticketKey })
+        .TICKET_SIGNING_KEY,
+    ).toBe(ticketKey);
+    const dev = loadConfig({ NODE_ENV: 'test' }).TICKET_SIGNING_KEY;
+    expect(dev).toBe(loadConfig({ NODE_ENV: 'test' }).TICKET_SIGNING_KEY); // stable within one process
+  });
+
   it('refuses to start in production without ACCESS_TOKEN_SECRET', () => {
     expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/ACCESS_TOKEN_SECRET/);
-    expect(loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64) }).ACCESS_TOKEN_SECRET).toHaveLength(64);
+    expect(
+      loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64), TICKET_SIGNING_KEY: ticketKey })
+        .ACCESS_TOKEN_SECRET,
+    ).toHaveLength(64);
   });
 
   it('sizes itself for Vercel: small pool, transaction pooler, capped simulator, no maintenance timer', () => {

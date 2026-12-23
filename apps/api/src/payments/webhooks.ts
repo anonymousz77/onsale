@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * idempotency key change only after the commit.
  */
 export async function handleStripeEvent(
-  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics' | 'idempotency'> & {
+  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics' | 'idempotency' | 'outbox'> & {
     log?: { error: (o: object, m: string) => void };
   },
   event: Stripe.Event,

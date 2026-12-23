@@ -8,6 +8,7 @@ import type { Metrics } from '../lib/metrics.js';
 import { hashRequest, type IdempotencyStore, type StoredResponse } from './idempotency.js';
 import { priceSeats } from './pricing.js';
 import { transition, type Effects } from './transition.js';
+import type { Outbox } from '../outbox/outbox.js';
 import { insertPayment, saveReference, startConfirming } from '../payments/paymentsRepo.js';
 import type { ChargeResult, PaymentRecord } from '../payments/provider.js';
 
@@ -30,6 +31,8 @@ export interface CheckoutDeps {
   payments: PaymentProvider;
   idempotency: IdempotencyStore;
   metrics: Metrics;
+  /** Issues tickets and other side effects after a status change; optional in narrow test setups. */
+  outbox?: Pick<Outbox, 'kick'>;
 }
 
 /**
@@ -212,7 +215,7 @@ async function readSettled(
  * Redis changes only after the commit, and only for the winner.
  */
 export async function markPaid(
-  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics'>,
+  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'metrics' | 'outbox'>,
   o: { orderId: string; reference: string },
 ): Promise<boolean> {
   const effects = await withTx(deps.db, (tx) =>
@@ -229,7 +232,7 @@ export async function markPaid(
  * no longer pending: a paid order's seats and sold set are never touched.
  */
 export async function markFailed(
-  deps: Pick<CheckoutDeps, 'db' | 'holds'>,
+  deps: Pick<CheckoutDeps, 'db' | 'holds' | 'outbox'>,
   o: { orderId: string; reason: string; paymentStatus?: 'failed' | 'canceled' },
 ): Promise<boolean> {
   const effects = await withTx(deps.db, (tx) =>
@@ -246,9 +249,10 @@ export async function markFailed(
  * seats are unmarked; the buyer's holds stay, so they can retry with another card.
  */
 export async function applyEffects(
-  deps: Partial<Pick<CheckoutDeps, 'room' | 'metrics'>> & Pick<CheckoutDeps, 'holds'>,
+  deps: Partial<Pick<CheckoutDeps, 'room' | 'metrics' | 'outbox'>> & Pick<CheckoutDeps, 'holds'>,
   e: Effects,
 ) {
+  deps.outbox?.kick(e.orderId); // in the background: issue tickets now rather than at the next maintenance run
   if (e.status === 'paid') {
     await deps.holds.commitSold(e.eventId, e.session, e.seatIds);
     await deps.room?.release(e.eventId, e.session, 60);
