@@ -15,6 +15,7 @@ import { claimSimulatorRun } from '../sim/simulatorGate.js';
 import { runMaintenance } from '../maintenance.js';
 import { handleStripeEvent } from '../payments/webhooks.js';
 import { lookupOrder } from '../orders/lookup.js';
+import { verifyTicket } from '../tickets/verify.js';
 import Stripe from 'stripe';
 
 /** A simulator run stops after this long, well inside a 300 s Vercel function. */
@@ -360,6 +361,22 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       reply.header('cache-control', 'no-store');
       return lookupOrder({ ...s, payments: s.lookupPayments }, req.params.orderId);
     },
+  );
+
+  // ---- Entry check -------------------------------------------------------
+
+  app.post(
+    '/tickets/verify',
+    {
+      // Open in this demo; a real venue would authenticate its scanner devices.
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['tickets'],
+        summary: 'Check a ticket at the door: valid once, then "already used".',
+        body: z.object({ code: z.string().min(10).max(1000), eventId: z.uuid() }),
+      },
+    },
+    async (req) => verifyTicket(s, req.body.code, req.body.eventId),
   );
 
   // ---- Ops & demo ---------------------------------------------------------
