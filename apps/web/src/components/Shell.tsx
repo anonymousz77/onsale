@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from 'react-router';
+import { Outlet, ScrollRestoration, useLocation } from 'react-router';
 import { WorldStage } from '../world/WorldStage';
 import { HouseLights, useLights } from '../ui/lights';
 import { Header } from './Header';
@@ -30,6 +30,8 @@ export function Shell() {
       </main>
       <Footer />
       <div className="sr" role="status" aria-live="polite" id="say" />
+      {/* A new page opens at its top; Back returns to where the reader was. */}
+      <ScrollRestoration />
     </WorldStage>
   );
 }

@@ -106,7 +106,9 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
   const position = status?.position ?? null;
   const placed = position !== null;
   const [width, setWidth] = useState(() => innerWidth);
-  const phone = width < 600;
+  // Stacked below 900 px (line.css), the place number sized for a phone, and never taller than a third of a short window.
+  const phone = width < 900;
+  const [tall, setTall] = useState(() => innerHeight);
 
   const title = offline ? 'Connection lost' : phase.kind === 'admitted' ? 'It’s your turn' : position !== null ? `${position} in line` : 'Finding your place';
   useFly(offline ? 'F' : 'Q', title);
@@ -161,6 +163,7 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
   useLayoutEffect(() => {
     const measure = () => {
       setWidth(innerWidth);
+      setTall(innerHeight);
       // On phones the sentence and the fold sit just below the first screen.
       box.current?.style.setProperty('--more', `${more.current?.offsetHeight ?? 0}px`);
       const tops = [head.current, say2.current, more.current].filter((e): e is HTMLElement => !!e).map((e) => e.getBoundingClientRect().top + scrollY);
@@ -241,7 +244,7 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
           Finding your place in line…
         </h1>
       ) : (
-        <p ref={(e) => { head.current = e; }} className="num qu-place" aria-hidden style={{ fontSize: `${placeSize(position, width, phone)}rem` }}>
+        <p ref={(e) => { head.current = e; }} className="num qu-place" aria-hidden style={{ fontSize: `${phone ? Math.min(placeSize(position, width, phone), (tall * 0.32) / 16) : placeSize(position, width, phone)}rem` }}>
           {position}
         </p>
       )}
