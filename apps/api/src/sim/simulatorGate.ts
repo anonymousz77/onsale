@@ -1,7 +1,7 @@
 import type { Redis } from 'ioredis';
 import type { Config } from '../config.js';
 import { AppError } from '../lib/errors.js';
-import { keys } from '../lib/redis.js';
+import { keys, evalScript } from '../lib/redis.js';
 
 // One atomic check-and-claim across all instances: refuse inside the cooldown or past the
 // daily cap, otherwise start the cooldown and count the run.
@@ -34,7 +34,8 @@ export async function claimSimulatorRun(
 ): Promise<void> {
   if (config.SIMULATOR_COOLDOWN_SEC === 0 && config.SIMULATOR_RUNS_PER_DAY === 0) return;
   const day = now.toISOString().slice(0, 10);
-  const [verdict, ttlMs] = (await redis.eval(
+  const [verdict, ttlMs] = (await evalScript(
+    redis,
     CLAIM_LUA,
     2,
     keys.simulatorCooldown(),
@@ -48,6 +49,10 @@ export async function claimSimulatorRun(
     throw new AppError(429, 'simulator_cooldown', `The crowd simulator rests between runs. Try again in ${wait} s.`);
   }
   if (verdict === 'daily_limit') {
-    throw new AppError(429, 'simulator_daily_limit', 'The crowd simulator has run as often as it can today. Try again tomorrow (UTC).');
+    throw new AppError(
+      429,
+      'simulator_daily_limit',
+      'The crowd simulator has run as often as it can today. Try again tomorrow (UTC).',
+    );
   }
 }

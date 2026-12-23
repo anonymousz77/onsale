@@ -39,9 +39,19 @@ export class EventsRepo {
   private readonly eventCache = new Map<string, { event: EventRecord; at: number }>();
   private openEvents: { ids: string[]; fetchedAt: number } = { ids: [], fetchedAt: 0 };
 
+  /** When this process last saw each event's sold set loaded in Redis. */
+  private readonly soldCheckedAt = new Map<string, number>();
+
+  /**
+   * @param soldCheckMs how long to trust that Redis has an event's sold set before asking
+   *   again. Every seat-map read used to pay one EXISTS for it. A sold set that vanished
+   *   inside the window can't cause a double sale (Postgres refuses one); at worst a buyer
+   *   holds a sold seat and checkout turns it down.
+   */
   constructor(
     private readonly db: Db,
     private readonly holds: SeatHolds,
+    private readonly soldCheckMs = 0,
   ) {}
 
   /** Number of events whose seat catalog is cached in this process. */
@@ -101,20 +111,28 @@ export class EventsRepo {
 
   /** Make sure Redis knows which seats are sold. Postgres is the source of truth. */
   async ensureSoldLoaded(eventId: string, force = false): Promise<void> {
-    if (!force && (await this.holds.isSoldLoaded(eventId))) return;
+    const checked = this.soldCheckedAt.get(eventId);
+    if (!force && checked !== undefined && Date.now() - checked < this.soldCheckMs) return;
+    if (!force && (await this.holds.isSoldLoaded(eventId))) {
+      setBounded(this.soldCheckedAt, eventId, Date.now(), MAX_CACHED_EVENTS);
+      return;
+    }
     const { rows } = await this.db.query<{ seat_id: string }>(
       `SELECT os.seat_id FROM order_seats os JOIN orders o ON o.id = os.order_id
        WHERE os.event_id = $1 AND o.status = 'paid'`,
       [eventId],
     );
-    await this.holds.loadSold(eventId, rows.map((r) => r.seat_id), { replace: force });
+    await this.holds.loadSold(
+      eventId,
+      rows.map((r) => r.seat_id),
+      { replace: force },
+    );
+    setBounded(this.soldCheckedAt, eventId, Date.now(), MAX_CACHED_EVENTS);
   }
 
   async listOpenEvents(): Promise<string[]> {
     if (Date.now() - this.openEvents.fetchedAt < 10_000) return this.openEvents.ids;
-    const { rows } = await this.db.query<{ id: string }>(
-      `SELECT id FROM events WHERE onsale_at <= now() AND starts_at > now()`,
-    );
+    const { rows } = await this.db.query<{ id: string }>(`SELECT id FROM events WHERE onsale_at <= now() AND starts_at > now()`);
     this.openEvents = { ids: rows.map((r) => r.id), fetchedAt: Date.now() };
     return this.openEvents.ids;
   }
