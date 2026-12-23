@@ -45,7 +45,7 @@ simulator work without a long-running process.
    | --- | --- |
    | `ACCESS_TOKEN_SECRET` | random, 64 hex characters |
    | `TICKET_SIGNING_KEY` | Ed25519 private key, PKCS8 DER, base64 (signs ticket QR codes) |
-   | `ADMIN_TOKEN` | random; resets the onsale at any time |
+   | `ADMIN_TOKEN` | random; for scripts and CI: resets the onsale and starts the simulator at any time |
    | `METRICS_TOKEN` | random; required to read `/metrics` |
    | `MAINTENANCE_TOKEN` | random; same value as the GitHub secret below |
    | `DEMO_MODE` | `true` for the public demo (simulator, visitor resets, auto-reset) |
@@ -77,6 +77,19 @@ simulator work without a long-running process.
 6. **Deploy** with `vercel deploy --prod` from the repository root, once linked to each
    project. Then check `https://onsale-api.vercel.app/readyz`, which should return
    `{"ok":true,"db":true,"redis":true}`.
+7. **Make yourself an admin** (optional). Admins can reset the onsale and start the crowd
+   simulator outside demo mode, entering their password each time. Sign up on the site, copy
+   your user id from the account menu, then run, with the production database URLs in your
+   environment:
+
+   ```sh
+   npm run grant-admin -w apps/api -- <your-user-id>
+   ```
+
+   It uses `DATABASE_URL_UNPOOLED` when set. It grants by id, never by email (emails aren't
+   verified), and refuses guests. Sign out and back in to see the admin controls on Live
+   ops. To remove the role: `UPDATE users SET role = 'user' WHERE id = '<id>'`; it takes
+   effect on the next call.
 
 ## Staying inside the free limits
 

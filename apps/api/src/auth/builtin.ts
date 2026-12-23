@@ -105,6 +105,20 @@ export class BuiltinAuth implements AuthProvider {
     return toUser(rows[0]);
   }
 
+  async checkAdmin(userId: string, password: string | undefined): Promise<boolean> {
+    const { rows } = await this.deps.db.query<{ role: string; password_hash: string | null }>(
+      'SELECT role, password_hash FROM users WHERE id = $1',
+      [userId],
+    );
+    const row = rows[0];
+    if (!row || row.role !== 'admin' || !row.password_hash) return false;
+    if (!password) throw new AppError(401, 'password_required', 'Enter your password to do this.');
+    if (!(await verifyPassword(password, row.password_hash))) {
+      throw new AppError(403, 'invalid_credentials', 'That password is not right.');
+    }
+    return true;
+  }
+
   private async guestId(guestToken: string): Promise<string> {
     const claims = await this.deps.tokens.verifyRefresh(guestToken, 'invalid_guest_token');
     if (!claims.guest) throw new AppError(401, 'invalid_guest_token', 'That is not a guest session.');

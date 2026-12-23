@@ -290,6 +290,7 @@ describe('HTTP API', () => {
 
   it('only allows a public reset once the demo is nearly sold out', async () => {
     const res = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/reset` });
+    expect(res.json()).toMatchObject({ error: { code: 'admin_required' } });
     expect(res.statusCode).toBe(403);
   });
 

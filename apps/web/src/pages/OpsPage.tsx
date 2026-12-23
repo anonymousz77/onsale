@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, money, type Stats } from '../lib/api';
 import { opsPollMs, useEvent, useStats } from '../lib/hooks';
 import { REPO_URL } from '../components/Layout';
+import { useAuth, withUser } from '../lib/auth';
 
 const HISTORY = 90; // samples in the sparklines: one a second while busy, one per 5 s when quiet
 
@@ -21,7 +22,12 @@ export function OpsPage() {
   const [history, setHistory] = useState<Sample[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
   const lastAt = useRef(0);
+  const admin = useAuth()?.user.role === 'admin';
+  // An admin proves it with their password on every destructive call, demo or not.
+  const asAdmin = <T,>(call: (proof?: { token: string; password: string }) => Promise<T>) =>
+    admin ? withUser((token) => call({ token, password })) : call();
 
   useEffect(() => {
     if (!stats || stats.generatedAt === lastAt.current) return;
@@ -61,7 +67,9 @@ export function OpsPage() {
   const { queue, sales } = stats;
   const admitRate = rate(history, 'admitted');
   const sellRate = rate(history, 'sold');
-  const canReset = sales.ticketsSold >= sales.capacity * 0.9;
+  const demo = stats.simulator.enabled;
+  const canReset = admin ? password.length > 0 : demo && sales.ticketsSold >= sales.capacity * 0.9;
+  const canSimulate = admin ? password.length > 0 : demo;
   // The live demo caps crowds to stay inside its free Redis quota: offer what it allows.
   const crowdSizes = [...new Set([500, 2000].map((n) => Math.min(n, stats.simulator.maxBots)))];
 
@@ -73,28 +81,42 @@ export function OpsPage() {
           <p>Real numbers from the API, refreshed every second. Release a crowd and watch the system hold up.</p>
         </div>
         <div className="ops-actions">
-          {crowdSizes.map((size, i) => (
+          {admin && (
+            <label className="field">
+              Your password (admin)
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+          )}
+          {(demo || admin) &&
+            crowdSizes.map((size, i) => (
+              <button
+                key={size}
+                className={i === 0 ? 'btn btn-primary' : 'btn btn-quiet'}
+                disabled={busy || !canSimulate}
+                onClick={() =>
+                  run(
+                    () => asAdmin((proof) => api.simulate(event.id, size, proof)),
+                    (r) => `${r.spawned.toLocaleString()} buyers joined the queue.`,
+                  )
+                }
+              >
+                {i === 0 ? `Release ${size.toLocaleString()} buyers` : `Release ${size.toLocaleString()}`}
+              </button>
+            ))}
+          {(demo || admin) && (
             <button
-              key={size}
-              className={i === 0 ? 'btn btn-primary' : 'btn btn-quiet'}
-              disabled={busy || !stats.simulator.enabled}
-              onClick={() =>
-                run(
-                  () => api.simulate(event.id, size),
-                  (r) => `${r.spawned.toLocaleString()} buyers joined the queue.`,
-                )
-              }
+              className="btn btn-quiet"
+              disabled={busy || !canReset}
+              onClick={() => run(() => asAdmin((proof) => api.reset(event.id, proof)), 'Reset. The onsale is open again.')}
             >
-              {i === 0 ? `Release ${size.toLocaleString()} buyers` : `Release ${size.toLocaleString()}`}
+              Reset the onsale
             </button>
-          ))}
-          <button
-            className="btn btn-quiet"
-            disabled={busy || !canReset}
-            onClick={() => run(() => api.reset(event.id), 'Reset. The onsale is open again.')}
-          >
-            Reset the onsale
-          </button>
+          )}
         </div>
       </div>
       {message && (

@@ -26,4 +26,10 @@ export interface AuthProvider {
   signoutEverywhere(userId: string): Promise<void>;
   verifyAccess(userAccessToken: string): Promise<UserClaims>;
   user(claims: UserClaims): Promise<User>;
+  /**
+   * Whether this user may act as an admin right now: the role is read from the store on
+   * every call, and the password is checked again. False for anyone who isn't an admin;
+   * throws 401 `password_required` or 403 `invalid_credentials` for an admin.
+   */
+  checkAdmin(userId: string, password: string | undefined): Promise<boolean>;
 }

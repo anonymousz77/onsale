@@ -14,7 +14,8 @@
     "seed": "tsx src/db/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify:sales": "tsx scripts/verify-sales.ts"
+    "verify:sales": "tsx scripts/verify-sales.ts",
+    "grant-admin": "tsx scripts/grant-admin.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",

@@ -22,6 +22,8 @@ import Stripe from 'stripe';
 const SIMULATOR_RUN_LIMIT_MS = 120_000;
 
 const EventParams = z.object({ eventId: z.uuid() });
+/** Admins send their password again on destructive calls (docs/design/accounts.md, section 6). */
+const AdminPassword = z.string().min(1).max(128).optional();
 
 const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
 
@@ -38,6 +40,16 @@ const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.stri
 export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   const app = fastify.withTypeProvider<ZodTypeProvider>();
   const guard = requireAccess(s);
+
+  /** ADMIN_TOKEN (scripts and CI), or a signed-in admin who sent their password again. */
+  const isAdmin = async (header: string | undefined, password: string | undefined): Promise<boolean> => {
+    if (s.config.ADMIN_TOKEN && bearerMatches(header, s.config.ADMIN_TOKEN)) return true;
+    const token = bearer(header);
+    if (!token) return false;
+    const claims = await s.auth.verifyAccess(token).catch(() => null);
+    if (!claims || claims.guest) return false;
+    return s.auth.checkAdmin(claims.id, password);
+  };
 
   // ---- Stripe webhooks (docs/design/payments.md, section 5) -------------------
 
@@ -418,14 +430,19 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
       schema: {
         tags: ['ops'],
-        summary: 'Release a synthetic crowd into the onsale (demo deployments only)',
+        summary:
+          'Release a synthetic crowd into the onsale. Open in the demo; otherwise for admins (user token and ' +
+          'password, or ADMIN_TOKEN). The run caps apply to everyone.',
+        security: [{}, { userToken: [] }, { adminToken: [] }],
         params: EventParams,
-        body: z.object({ bots: z.number().int().min(1).max(2000) }),
+        body: z.object({ bots: z.number().int().min(1).max(2000), password: AdminPassword }),
       },
     },
     async (req) => {
       const { eventId } = req.params;
-      if (!s.config.DEMO_MODE) throw new AppError(403, 'simulator_disabled', 'The simulator is only available in the demo.');
+      if (!s.config.DEMO_MODE && !(await isAdmin(req.headers.authorization, req.body.password))) {
+        throw new AppError(403, 'admin_required', 'Only an admin can start the crowd simulator here.');
+      }
       await s.events.get(eventId);
       // Checked before claiming a run, so a click on a sold-out onsale doesn't use up the budget.
       if (await s.simulator.isSoldOut(eventId)) {
@@ -448,15 +465,19 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
       schema: {
         tags: ['ops'],
-        summary: 'Reset the onsale. Admin token required, except in the demo once the event is ≥ 90% sold.',
+        summary:
+          'Reset the onsale. For admins (user token and password, or ADMIN_TOKEN); in the demo, also for anyone ' +
+          'once the event is at least 90% sold.',
+        security: [{}, { userToken: [] }, { adminToken: [] }],
         params: EventParams,
+        // Optional: scripts and the maintenance workflow POST with no body at all.
+        body: z.object({ password: AdminPassword }).passthrough().nullish(),
       },
     },
     async (req) => {
       const { eventId } = req.params;
-      const isAdmin = !!s.config.ADMIN_TOKEN && bearerMatches(req.headers.authorization, s.config.ADMIN_TOKEN);
-      if (!isAdmin) {
-        if (!s.config.DEMO_MODE) throw new AppError(403, 'reset_not_allowed', 'Resetting needs an admin token.');
+      if (!(await isAdmin(req.headers.authorization, req.body?.password))) {
+        if (!s.config.DEMO_MODE) throw new AppError(403, 'admin_required', 'Only an admin can reset the onsale.');
         const { seats } = await s.events.seats(eventId);
         const { ticketsSold } = await s.events.salesSummary(eventId);
         if (ticketsSold < seats.length * 0.9) {
