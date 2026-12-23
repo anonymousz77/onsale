@@ -28,6 +28,8 @@ import { IdempotencyStore } from './checkout/idempotency.js';
 import { MockPaymentProvider, StripePaymentProvider, type PaymentProvider } from './payments/provider.js';
 import { CrowdSimulator } from './sim/simulator.js';
 import { registerRoutes } from './routes/index.js';
+import { TicketCodes } from './tickets/codes.js';
+import { Outbox } from './outbox/outbox.js';
 
 export interface Services {
   config: Config;
@@ -43,6 +45,10 @@ export interface Services {
   idempotency: IdempotencyStore;
   payments: PaymentProvider;
   simulator: CrowdSimulator;
+  /** Signs and verifies ticket codes. */
+  tickets: TicketCodes;
+  /** Side effects of status changes, such as issuing tickets. */
+  outbox: Outbox;
   /** Run work after the response (waitUntil on Vercel). */
   background: Background;
 }
@@ -84,12 +90,14 @@ export function createServices(
         })
       : new MockPaymentProvider());
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
+  const background = createBackground(log);
+  const tickets = new TicketCodes(config.TICKET_SIGNING_KEY);
+  const outbox = new Outbox({ db, tickets, background, onParked: () => metrics.outboxParked.inc(), log });
   const simulator = new CrowdSimulator(
-    { db, redis, holds, room, payments: provider, idempotency, metrics, events, seatMap },
+    { db, redis, holds, room, payments: provider, idempotency, metrics, events, seatMap, outbox },
     log,
   );
   const stats = new StatsCache({ config, events, room, seatMap, simulator });
-  const background = createBackground(log);
   return {
     config,
     db,
@@ -104,6 +112,8 @@ export function createServices(
     idempotency,
     payments: provider,
     simulator,
+    tickets,
+    outbox,
     background,
   };
 }

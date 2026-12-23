@@ -8,7 +8,7 @@ export const STALE_AFTER_SEC = 90;
 /** If the payment is still undecided after this long, cancel it and fail the order. */
 const GIVE_UP_AFTER_SEC = 15 * 60;
 
-export type ReconcileDeps = Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics'>;
+export type ReconcileDeps = Pick<CheckoutDeps, 'db' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics' | 'outbox'>;
 export type Outcome = 'paid' | 'failed' | 'unresolved';
 
 interface PendingRow {
