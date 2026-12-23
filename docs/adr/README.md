@@ -7,3 +7,4 @@
 5. [Request-driven admission instead of a leader-elected loop](0005-request-driven-admission.md)
 6. [Maintenance and the crowd simulator on serverless](0006-serverless-maintenance.md)
 7. [A Postgres outbox turns paid orders into tickets](0007-postgres-outbox-for-tickets.md)
+8. [Built-in accounts with stateless guests, and a purchase limit Postgres enforces](0008-built-in-accounts-and-a-postgres-purchase-limit.md)

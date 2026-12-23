@@ -291,11 +291,13 @@ ON CONFLICT (event_id, user_id) DO UPDATE SET seats = event_purchase_totals.seat
 
 ## 9. Code layout
 
-- `src/auth/provider.ts`: `interface AuthProvider { guest(); signup(email, password, guestId?); signin(email, password, guestId?); refresh(token); verifyAccess(token): Promise<UserClaims>; user(id) }`.
+- `src/auth/provider.ts`: `interface AuthProvider { guest(); signup(email, password, guestToken?); signin(email, password, ip, guestToken?); refresh(token); signoutEverywhere(userId); verifyAccess(token): Promise<UserClaims>; user(claims); checkAdmin(userId, password?) }`.
 - `src/auth/builtin.ts`: the provider above, with `src/auth/passwords.ts` (scrypt) and
   `src/auth/tokens.ts` (the jose sign and verify calls).
-- `src/routes/auth.ts`: the `/auth/*` and `/me*` routes; `requireUser` and `requireAdmin`
-  preHandlers next to `requireAccess` in `buildApp.ts`.
+- `src/routes/auth.ts`: the `/auth/*` and `/me*` routes. A `requireUser` preHandler sits
+  next to `requireAccess` in `buildApp.ts`; reset and simulate use an `isAdmin` check in
+  `src/routes/index.ts` (`ADMIN_TOKEN`, or a signed-in admin plus `checkAdmin`).
+- `src/auth/grantAdmin.ts`: the grant by user id, used by the script below.
 - `Services.auth` wired in `createServices`.
 - `scripts/grant-admin.ts` with an `npm run grant-admin` entry in `apps/api/package.json`.
 - Config: `AUTH_SIGNING_KEY` (required outside dev and test; dev gets a throwaway key, so

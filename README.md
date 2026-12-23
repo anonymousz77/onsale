@@ -101,6 +101,12 @@ an onsale, so it is served once with cache headers. Live state is a separate str
 one character per seat (`a`, `h`, `s`), built from a shared 250 ms snapshot. Redis load
 stays flat no matter how many people are looking at the map.
 
+**5. Accounts and the 8-seat limit.** Joining creates a guest in one click, with no
+database write until they buy; signing up later keeps their place and their orders. The
+queue session is the user id, so a person has one place in line however many tabs they
+open. Postgres caps each person at 8 seats per event: checkout's transaction upserts a
+per-person total under a `CHECK`, so two tabs paying at once can't get past it.
+
 More detail, including what would change for a real deployment, is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Key decisions are recorded as
 [ADRs](docs/adr).
@@ -123,8 +129,15 @@ exactly the behaviour worth testing:
   payment still `processing` at the bank keeps its order pending instead of failing it,
   and a stuck order is settled even when nobody is using the site.
 
+- Two orders by one person that together pass 8 seats, at the same moment: exactly one
+  goes through. A second tab gets the same place in line, not a new one.
+- A Playwright test drives the whole journey in a real browser on every push: continue
+  as a guest, queue, hold seats, double-click Pay, see the tickets, find them in My
+  tickets.
+
 ```bash
-npm test          # 80 API integration tests + 10 web unit tests
+npm test          # 168 API integration tests + 32 web unit tests
+npm run e2e -w @onsale/web   # the browser journey (needs local Postgres and Redis)
 ```
 
 ## Try it
@@ -134,7 +147,8 @@ Live demo: **[onsale-live.vercel.app](https://onsale-live.vercel.app)** (API doc
 (Vercel, Neon, Upstash); [DEPLOY.md](DEPLOY.md) explains the setup and its limits.
 
 Open the **Live ops** page, release 300 simulated buyers, then join the queue yourself
-and compete with them for seats. To stay inside the free Redis quota the crowd can be
+and compete with them for seats. You buy as a guest; create an account from the menu at
+the top to keep your tickets on any device. To stay inside the free Redis quota the crowd can be
 released once a day. The test cards cover a decline and a slow network, so
 you can double-click Pay and watch it charge once.
 
@@ -239,6 +253,25 @@ Work on top of the original project, newest last. Each item is its own commit wi
   Redis about the sold set on every read; the queue estimate follows the rate people are
   actually let in once the store is full; checkout extends the cart with its holds; a
   crashed screen shows an error page instead of a blank one.
+- **Accounts** ([design](docs/design/accounts.md), [ADR 8](docs/adr/0008-built-in-accounts-and-a-postgres-purchase-limit.md)):
+  stateless guests, sign-up and sign-in with Ed25519-signed tokens, refresh and "sign out
+  everywhere", a lockout after repeated failed sign-ins, and a 401 for any forged or
+  expired token. Signing up keeps the guest's place in line and orders.
+- **One place in line per person:** the queue session is the user id, so extra tabs get
+  the same place. Orders are recorded against their buyer, `GET /me/orders` lists them,
+  and an order opens for its owner on any device.
+- **At most 8 seats per person per event**, enforced by a Postgres `CHECK` at checkout
+  and by the cart; a failed order gives its seats back. The post-load-test audit checks
+  it too.
+- **Sign in, sign up and My tickets pages** and an account menu, reusing the existing
+  styles.
+- **Admin role:** admins reset the onsale and run the crowd simulator outside demo mode,
+  entering their password each time; the role is read from Postgres on every call and
+  granted by user id.
+- **Error monitoring:** Sentry on the API and the web app, with low-rate tracing; request
+  bodies, cookies and auth headers are never sent.
+- **A browser test of the whole journey** (Playwright) runs in CI next to the 600-buyer
+  oversell audit.
 
 ## Stack
 
@@ -248,20 +281,26 @@ Work on top of the original project, newest last. Each item is its own commit wi
 | Data | PostgreSQL 16, Redis 7 (Lua scripts) |
 | Payments | Provider interface with a deterministic mock and Stripe PaymentIntents (test mode only) |
 | Web | React 19, TanStack Query, hand-rolled SVG seat map, no UI kit |
-| Quality | Vitest against real services, k6, GitHub Actions, Prometheus metrics, Grafana |
+| Auth | Built in: stateless guests, Ed25519 JWTs (jose), scrypt passwords |
+| Quality | Vitest against real services, Playwright, k6, GitHub Actions, Prometheus metrics, Grafana, Sentry |
 | Deploy | Vercel (API function and web), Neon, Upstash, GitHub Actions schedule; Docker for self-hosting |
 
 ## Project layout
 
 ```
 apps/api/src
+  auth/        guests, accounts, user tokens, passwords, the admin grant
   queue/       waiting room, request-driven admission, queue tokens and access passes
   holds/       atomic seat holds (Lua)
   checkout/    checkout flow, idempotency, pricing, reconciler
-  payments/    provider interface, mock and Stripe implementations
+  payments/    provider interface, mock and Stripe implementations, webhooks
+  outbox/      transactional outbox worker that issues tickets
+  tickets/     Ed25519 ticket codes and the door check
+  orders/      order lookup for the confirmation page and My tickets
   events/      catalog, seat-map snapshot cache, demo reset
   sim/         crowd simulator for the live demo
 apps/web/src   React client
+apps/web/e2e   Playwright browser journey
 load/          k6 scenario and recorded results
 docs/          architecture notes and ADRs
 infra/         Prometheus and Grafana provisioning
