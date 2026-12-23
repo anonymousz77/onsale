@@ -2,6 +2,8 @@ import type { Config } from '../config.js';
 import type { WaitingRoom } from '../queue/waitingRoom.js';
 import type { CrowdSimulator } from '../sim/simulator.js';
 import { setBounded } from '../lib/bounded.js';
+import type { Redis } from '../lib/redis.js';
+import { nextSimulatorRunAt } from '../sim/simulatorGate.js';
 import { MAX_CACHED_EVENTS, type EventsRepo } from './eventsRepo.js';
 import type { SeatMapCache } from './seatMapCache.js';
 
@@ -26,6 +28,7 @@ export class StatsCache {
       room: WaitingRoom;
       seatMap: SeatMapCache;
       simulator: CrowdSimulator;
+      redis: Redis;
     },
     private readonly ttlMs = 1000,
   ) {}
@@ -59,6 +62,8 @@ export class StatsCache {
       sales: { ...sales, capacity: seats.length, held },
       simulator: {
         activeBots: await this.s.simulator.activeFor(eventId),
+        runTotal: await this.s.simulator.runTotal(eventId),
+        nextRunAt: await nextSimulatorRunAt(this.s.redis),
         enabled: this.s.config.DEMO_MODE,
         maxBots: this.s.config.SIMULATOR_MAX_BOTS,
       },

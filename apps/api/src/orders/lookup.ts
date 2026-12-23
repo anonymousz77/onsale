@@ -22,6 +22,8 @@ export interface OrderView {
   ticketsPending: boolean;
   /** Paid, but issuing the tickets failed repeatedly and needs a person to look at it. */
   ticketsFailed: boolean;
+  /** The test card the buyer chose, for the receipt. */
+  paymentMethod: string | null;
 }
 
 interface OrderRow {
@@ -32,6 +34,7 @@ interface OrderRow {
   fees_cents: number;
   total_cents: number;
   failure_reason: string | null;
+  payment_method: string | null;
   created_at: Date;
   age_sec: number;
 }
@@ -108,14 +111,15 @@ export async function lookupOrder(deps: LookupDeps, orderId: string): Promise<Or
     tickets,
     ticketsPending,
     ticketsFailed,
+    paymentMethod: order.payment_method,
   };
 }
 
 async function load(deps: LookupDeps, orderId: string): Promise<OrderRow> {
   const { rows } = await deps.db.query<OrderRow>(
-    `SELECT id, event_id, status, subtotal_cents, fees_cents, total_cents, failure_reason, created_at,
-            EXTRACT(EPOCH FROM now() - created_at)::int AS age_sec
-       FROM orders WHERE id = $1`,
+    `SELECT o.id, o.event_id, o.status, o.subtotal_cents, o.fees_cents, o.total_cents, o.failure_reason, o.created_at,
+            p.method AS payment_method, EXTRACT(EPOCH FROM now() - o.created_at)::int AS age_sec
+       FROM orders o LEFT JOIN payments p ON p.order_id = o.id WHERE o.id = $1`,
     [orderId],
   );
   if (!rows[0]) throw new AppError(404, 'order_not_found', 'This order no longer exists. The demo may have been reset.');

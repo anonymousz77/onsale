@@ -125,7 +125,14 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     async (req, reply) => {
       const event = await s.events.get(req.params.eventId);
       reply.header('cache-control', 'public, s-maxage=30');
-      return event;
+      // The real limits, so the pages never print a hold time or a seat limit of their own.
+      const rules = {
+        holdSeconds: s.config.HOLD_TTL_SEC,
+        passSeconds: s.config.ACCESS_WINDOW_SEC,
+        maxSeats: s.config.MAX_SEATS_PER_SESSION,
+        admitPerSecond: s.config.ADMIT_RATE_PER_SEC,
+      };
+      return { ...event, rules };
     },
   );
 
