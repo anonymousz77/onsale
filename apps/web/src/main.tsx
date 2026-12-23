@@ -15,10 +15,12 @@ import { Shell } from './components/Shell';
 import { RouteError } from './pages/RouteError';
 import { NotFound } from './pages/NotFound';
 import { loadMonitoring } from './lib/report';
+import { prefetchEvent } from './lib/hooks';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
 });
+prefetchEvent(queryClient);
 
 // Each route is its own chunk.
 const router = createBrowserRouter([
