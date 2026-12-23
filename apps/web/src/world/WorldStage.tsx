@@ -5,6 +5,9 @@ import type { CueName } from './cues';
 const Ctx = createContext<World | null>(null);
 /** null until the 3D chunk has loaded, and for ever on machines that cannot run it. Every page must work with null. */
 export const useWorld = () => useContext(Ctx);
+const Failed = createContext(true);
+/** True once 3D is known not to run here (and outside a stage). False while it is still starting: show stills only when this is true. */
+export const useWorldFailed = () => useContext(Failed);
 
 const canRun = () => {
   const c = (navigator as { connection?: { saveData?: boolean } }).connection;
@@ -33,16 +36,21 @@ export function WorldStage({ children, still, lights = 'up' }: { children: React
         el.addEventListener('webglcontextlost', lost); setWorld(w);
       } catch (e) { console.error(e); setFailed(true); }
     };
-    const id = window.setTimeout(start, 60);                         // let the text paint first
+    // Let the text paint first (section 14: the act's name never waits for the 3D): the fonts in, two frames drawn,
+    // then the first idle moment. Building the scene holds the main thread, so it must not land on the first paint.
+    let idle = 0, timer = 0;
+    const later = () => { if (dead) return; if ('requestIdleCallback' in window) idle = requestIdleCallback(() => void start(), { timeout: 1200 }); else timer = setTimeout(() => void start(), 200) as unknown as number; };
+    const fonts = document.fonts?.ready ?? Promise.resolve();
+    void Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]).then(() => requestAnimationFrame(() => requestAnimationFrame(later)));
     const motion = () => w?.setReducedMotion(rm.matches); rm.addEventListener('change', motion);
-    return () => { dead = true; clearTimeout(id); rm.removeEventListener('change', motion); el.removeEventListener('webglcontextlost', lost); w?.dispose(); };
+    return () => { dead = true; if (idle) cancelIdleCallback(idle); clearTimeout(timer); rm.removeEventListener('change', motion); el.removeEventListener('webglcontextlost', lost); w?.dispose(); };
   }, []);
   return (
-    <Ctx.Provider value={world}>
+    <Failed.Provider value={failed}><Ctx.Provider value={world}>
       <canvas ref={canvas} className="world" data-on={world ? '' : undefined} aria-hidden />
       {still && failed && <picture><source media="(max-aspect-ratio: 9/10)" srcSet={`/stills/${still}-tall-${lights}.webp`} /><img className="world-still" src={`/stills/${still}-wide-${lights}.webp`} alt="" /></picture>}
       {children}
-    </Ctx.Provider>
+    </Ctx.Provider></Failed.Provider>
   );
 }
 /** Send the camera somewhere when a page mounts or its inputs change. */

@@ -122,6 +122,17 @@ describe('Live ops numbers', () => {
     // The first test pays for loading the page and the kit, which is slow while the whole suite runs at once.
   }, 15_000);
 
+  it('writes each number as a term and its value, with nothing else directly inside the list', async () => {
+    show(() => stats());
+    await screen.findByRole('heading', { name: '0 seats sold twice' }, { timeout: 12_000 });
+    const groups = [...document.querySelectorAll('.op-group dl > div')];
+    expect(groups).toHaveLength(11); // the twelfth number is the heading
+    for (const g of groups) expect([...g.children].map((c) => c.tagName)).toEqual(['DT', 'DD']);
+    const row = screen.getByText('Waiting in line').closest('.op-row') as HTMLElement;
+    expect(within(row).getByRole('term')).toHaveTextContent('Waiting in line');
+    expect(within(row).getByRole('definition')).toHaveTextContent('0');
+  });
+
   it('draws three bars by number of owners, the third empty with its 0', async () => {
     show(() => stats({ sold: 404 }));
     const bars = await screen.findByRole('list', { name: 'Seats by number of owners' });

@@ -41,6 +41,9 @@ export default defineConfig({
         PORT: String(API_PORT),
         CORS_ORIGIN: `http://localhost:${WEB_PORT}`,
         ADMIN_TOKEN: process.env.E2E_ADMIN_TOKEN,
+        // Every journey resets the sale first (3 a minute in production) and all traffic comes from this machine,
+        // as in the load tests: per-IP limits would only throttle the test itself.
+        RATE_LIMIT_ENABLED: 'false',
         DATABASE_URL: process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5433/onsale_e2e',
         REDIS_URL: process.env.E2E_REDIS_URL ?? 'redis://127.0.0.1:6379/14',
       },

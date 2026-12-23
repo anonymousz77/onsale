@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { money } from '../../lib/api';
 import { say } from '../../lib/say';
 import { FlagButton } from '../../ui/FlagButton';
-import { useWorld } from '../../world/WorldStage';
+import { useWorldFailed } from '../../world/WorldStage';
 import { useLights } from '../../ui/lights';
 import { MODEL_PLACE, MODEL_SEATS, count, houseFor, spokenTime, useCatalog, type Stop } from './sale';
 
@@ -43,9 +43,20 @@ function Tally({ items, busy }: { items: [number, string][]; busy?: boolean }) {
 
 /** Without 3D, the line stop shows the still of the line instead. */
 function LineStill() {
-  const w = useWorld();
+  const failed = useWorldFailed();
   const lights = useLights();
-  if (w) return null;
+  // Only when 3D can't run, and only once the stop is near: the first page shows one still at most (section 14).
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  const spot = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = spot.current;
+    if (!failed || near || !el) return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { rootMargin: '100px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [failed, near]);
+  if (!failed) return null;
+  if (!near) return <span ref={spot} className="ln-still" aria-hidden />;
   return (
     <picture className="ln-still" aria-hidden>
       <source media="(max-aspect-ratio: 9/10)" srcSet={`/stills/line-tall-${lights}.webp`} />

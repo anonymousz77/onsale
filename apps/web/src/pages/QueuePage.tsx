@@ -52,7 +52,7 @@ export function QueuePage() {
         title="Sold out"
         heading="Every seat has been sold"
         action={
-          <div className="ln-acts">
+          <div className="qu-acts">
             <FlagButton onClick={() => navigate('/ops')}>See how it sold</FlagButton>
             <button type="button" className="btn2" onClick={() => navigate('/')}>
               Back to the arena
@@ -224,29 +224,29 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
   }, [admitted]);
 
   return (
-    <section ref={box} className="ln" data-phase={phase.kind} data-dropping={dropping || undefined} aria-busy={phase.kind === 'joining' || undefined}>
+    <section ref={box} className="qu" data-phase={phase.kind} data-dropping={dropping || undefined} aria-busy={phase.kind === 'joining' || undefined}>
       {!w && <div className="cloth-flat" style={{ height: `${cover * 100}%` }} aria-hidden />}
       <div ref={you} className="you pin" hidden={!w || position === null || admitted} aria-hidden>
         You
       </div>
       {admitted ? (
-        <div ref={(e) => { head.current = e; }} className="ln-turn">
-          {noLine && <p className="ln-pre">No line right now.</p>}
+        <div ref={(e) => { head.current = e; }} className="qu-turn">
+          {noLine && <p className="qu-pre">No line right now.</p>}
           <h1 ref={turn} tabIndex={-1}>
             It’s your turn
           </h1>
         </div>
       ) : position === null ? (
-        <h1 ref={(e) => { head.current = e; }} className="ln-finding">
+        <h1 ref={(e) => { head.current = e; }} className="qu-finding">
           Finding your place in line…
         </h1>
       ) : (
-        <p ref={(e) => { head.current = e; }} className="num ln-place" aria-hidden style={{ fontSize: `${placeSize(position, width, phone)}rem` }}>
+        <p ref={(e) => { head.current = e; }} className="num qu-place" aria-hidden style={{ fontSize: `${placeSize(position, width, phone)}rem` }}>
           {position}
         </p>
       )}
       {!admitted && (
-        <div ref={say2} className="ln-say">
+        <div ref={say2} className="qu-say">
           {position !== null && (
             <h1>
               <span className="sr">{position}</span> in line
@@ -256,7 +256,7 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
             <Lost lastOk={lastOk} />
           ) : (
             status && (
-              <ul className="ln-facts">
+              <ul className="qu-facts">
                 <li>
                   <b className="tnum">{aboutEta(status.etaSeconds)}</b> <span>until it’s your turn</span>
                 </li>
@@ -267,21 +267,21 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
               </ul>
             )
           )}
-          <div className="ln-ring">
+          <div className="qu-ring">
             <SquashSwitch label="Ring when it’s my turn" checked={ring} onChange={setSound} />
           </div>
         </div>
       )}
       {!admitted && (
-        <div className="ln-side">
+        <div className="qu-side">
           <HoldButton onConfirm={onLeave}>Hold to leave the line</HoldButton>
         </div>
       )}
       {!admitted && (
-        <div ref={more} className="ln-more">
-          <p className="ln-note">You don’t need to refresh. This page moves you up by itself, and your place is the same in every tab.</p>
+        <div ref={more} className="qu-more">
+          <p className="qu-note">You don’t need to refresh. This page moves you up by itself, and your place is the same in every tab.</p>
           <Fold />
-          <DemoLine className="ln-demo" />
+          <DemoLine className="qu-demo" />
         </div>
       )}
     </section>
@@ -296,7 +296,7 @@ function Fold() {
   const m = Math.round(s / 60);
   const pass = s % 60 === 0 || s >= 120 ? `${m} minute${m === 1 ? '' : 's'}` : `${s} seconds`;
   return (
-    <details className="ln-fold">
+    <details className="qu-fold">
       <summary>
         What happens next
         <Icon name="chevron" />
@@ -310,7 +310,7 @@ function Fold() {
 function Lost({ lastOk }: { lastOk: number | null }) {
   const now = useNow(1000);
   return (
-    <p className="ln-lost tnum" role="status">
+    <p className="qu-lost tnum" role="status">
       {lostWords(lastOk, now)}
     </p>
   );
@@ -319,7 +319,7 @@ function Lost({ lastOk }: { lastOk: number | null }) {
 /** Its own small component, so the stats poll re-renders only this. */
 function SeatsLeft({ eventId }: { eventId: string | undefined }) {
   const { data } = useStats(eventId, 5000);
-  if (!data) return <li className="ln-bone sk-bone" aria-hidden />;
+  if (!data) return <li className="qu-bone sk-bone" aria-hidden />;
   const left = Math.max(0, data.sales.capacity - data.sales.ticketsSold);
   return (
     <li>
