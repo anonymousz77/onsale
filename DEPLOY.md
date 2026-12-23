@@ -73,7 +73,8 @@ simulator work without a long-running process.
    `RATE_LIMIT_STORE=memory` and the simulator caps below. Any of them can be overridden.
 4. **Web environment variables:** `VITE_API_URL=https://onsale-api.vercel.app`, and
    optionally `VITE_SENTRY_DSN` (the `onsale-web` Sentry project's DSN, a public value, so
-   add it with `--type config`). The web
+   add it with `--type config`). `VITE_SENTRY_ENVIRONMENT` and `VITE_SENTRY_RELEASE` are
+   optional labels for those reports (the environment defaults to the build mode). The web
    app's Content-Security-Policy (`apps/web/vercel.json`) allows only that API origin and
    Sentry's ingest host; change them together.
 

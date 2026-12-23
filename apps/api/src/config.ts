@@ -38,8 +38,8 @@ const EnvSchema = z.object({
   /** Postgres connections per process. */
   PG_POOL_MAX: z.coerce.number().int().positive().optional(),
   /**
-   * 'transaction' when DATABASE_URL goes through a transaction-mode pooler (Supabase on
-   * Vercel): no per-session SET, timeouts come from the database role instead.
+   * 'transaction' when DATABASE_URL goes through a transaction-mode pooler (Neon's pooled
+   * URL on Vercel): no per-session SET, timeouts come from the database role instead.
    */
   DATABASE_POOLER: z.enum(['none', 'transaction']).optional(),
   /** Background maintenance timer for long-running servers. 0 = off (serverless uses triggers). */
@@ -133,7 +133,7 @@ type PlatformDefaults = {
 
 /**
  * On Vercel each function instance is small and short-lived, the database is reached
- * through Supabase's transaction pooler, and Redis is Upstash's free tier (500K commands
+ * through Neon's transaction pooler, and Redis is Upstash's free tier (500K commands
  * a month; a 300-buyer simulator run costs about 11.5K). Elsewhere: one long-running server.
  */
 function platformDefaults(onVercel: boolean): PlatformDefaults {

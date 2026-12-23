@@ -53,7 +53,8 @@ audit finds a single double-sold seat.
 
 ```mermaid
 flowchart LR
-    B[Buyer] -->|join / poll| Q
+    B[Buyer] -->|guest or sign in| U[User token<br/>Ed25519, stateless]
+    B -->|join / poll, one place per user| Q
     subgraph Redis
       Q[Waiting room<br/>sorted set + heartbeats]
       A[Active shoppers<br/>bounded set]
@@ -64,10 +65,12 @@ flowchart LR
     B -->|hold seats| H
     B -->|pay| C[Checkout]
     C -->|1 claim key| I[(Idempotency keys)]
-    C -->|2 insert order + seats| P[(Postgres<br/>UNIQUE seat_id)]
-    C -->|3 charge, keyed by order| PSP[Payment provider]
+    C -->|2 per-person total, CHECK ≤ 8<br/>3 insert order + seats| P[(Postgres<br/>UNIQUE seat_id)]
+    C -->|4 create, save ref, confirm| PSP[Payment provider]
+    W[Webhooks] -->|settle| P
     R[Reconciler] -->|settle pending orders| PSP
-    C -->|4 mark sold| S
+    C -->|5 mark sold| S
+    P -->|outbox row with the paid order| T[Ticket worker<br/>signed QR codes]
 ```
 
 **1. Waiting room.** Buyers join a Redis sorted set scored by arrival time and get a
@@ -89,11 +92,14 @@ the scripts stay valid on Redis Cluster.
 
 1. Claim the `Idempotency-Key`. A retry with the same key replays the stored response.
 2. Verify the holds and extend them so they can't expire mid-payment.
-3. Insert the order and its seats. `UNIQUE (seat_id)` is the last line of
-   defence: even if Redis were wrong, Postgres rejects a second sale.
-4. Charge, using the order id as the provider's idempotency key.
-5. Mark the order paid (seats become sold) or failed (the buyer keeps their hold and
-   can try another card).
+3. In one transaction, add the seats to the buyer's per-person total (a `CHECK` refuses
+   a ninth seat) and insert the order and its seats. `UNIQUE (seat_id)` is the last line
+   of defence: even if Redis were wrong, Postgres rejects a second sale.
+4. Create the payment without charging, save its reference on the order, then confirm
+   it, using the order id as the provider's idempotency key.
+5. Mark the order paid (seats become sold, a ticket job is queued in the same
+   transaction) or failed (the seats go back to the buyer's allowance; they keep their
+   hold and can try another card).
 
 If the process dies between 3 and 5, a **reconciler** asks the payment provider what
 actually happened and converges the order, and the client's retried request then
@@ -240,9 +246,10 @@ Work on top of the original project, newest last. Each item is its own commit wi
 - **Deployed on Vercel**, with Postgres on Neon and Redis on Upstash, all on free plans. A test boots the
   compiled app the way Vercel's runtime loads it (one Fastify entry file, no `require()` of
   ES modules, `listen()` not awaited), after each of those broke the first deploy.
-- **Payments done properly** ([design](docs/design/payments.md)): checkout authorizes the
-  card first and captures only after the seats are recorded, so a buyer is never charged
-  for seats they didn't get. Stripe webhooks are signature-checked and deduplicated, and
+- **Payments done properly** ([design](docs/design/payments.md)): checkout records the
+  order and its seats before any money moves, then creates the payment, saves its
+  reference and only then confirms it, so a buyer is never charged for seats they didn't
+  get and a crash at any step leaves an order the reconciler can finish. Stripe webhooks are signature-checked and deduplicated, and
   settle orders that a dropped connection left pending.
 - **Tickets that can't be lost or forged** ([ADR 7](docs/adr/0007-postgres-outbox-for-tickets.md)):
   a paid order writes an outbox row in the same transaction, and a worker turns it into
