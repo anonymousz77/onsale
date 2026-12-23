@@ -119,6 +119,12 @@ export interface OrderSummary {
   ticketCount: number;
 }
 
+/** Admins send their password again on reset and simulate. */
+export interface AdminProof {
+  token: string;
+  password: string;
+}
+
 export type PaymentMethod = 'pm_card_visa' | 'pm_card_chargeDeclined' | 'pm_card_visa_slow';
 
 export class ApiError extends Error {
@@ -214,9 +220,19 @@ export const api = {
       idempotencyKey,
     }),
 
-  simulate: (eventId: string, bots: number) =>
-    request<{ spawned: number }>(`/events/${eventId}/simulate`, { method: 'POST', body: JSON.stringify({ bots }) }),
-  reset: (eventId: string) => request<{ ok: true }>(`/events/${eventId}/reset`, { method: 'POST', body: '{}' }),
+  /** In the demo anyone may; otherwise pass an admin's user token and password. */
+  simulate: (eventId: string, bots: number, admin?: AdminProof) =>
+    request<{ spawned: number }>(`/events/${eventId}/simulate`, {
+      method: 'POST',
+      body: JSON.stringify({ bots, password: admin?.password }),
+      token: admin?.token,
+    }),
+  reset: (eventId: string, admin?: AdminProof) =>
+    request<{ ok: true }>(`/events/${eventId}/reset`, {
+      method: 'POST',
+      body: JSON.stringify({ password: admin?.password }),
+      token: admin?.token,
+    }),
 };
 
 export const money = (cents: number) =>

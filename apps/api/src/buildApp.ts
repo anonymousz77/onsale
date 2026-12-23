@@ -230,6 +230,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
           queueToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           orderToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           userToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          adminToken: { type: 'http', scheme: 'bearer', description: 'ADMIN_TOKEN, for scripts and CI' },
         },
       },
     },
