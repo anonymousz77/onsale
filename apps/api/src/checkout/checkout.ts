@@ -3,7 +3,8 @@ import { withTx } from '../db/pool.js';
 import type { SeatHolds } from '../holds/seatHolds.js';
 import type { WaitingRoom } from '../queue/waitingRoom.js';
 import type { PaymentProvider } from '../payments/provider.js';
-import { AppError, isUniqueViolation } from '../lib/errors.js';
+import { AppError, isCheckViolation, isUniqueViolation } from '../lib/errors.js';
+import { limitReached, remainingSeats } from './limits.js';
 import type { Metrics } from '../lib/metrics.js';
 import { hashRequest, type IdempotencyStore, type StoredResponse } from './idempotency.js';
 import { priceSeats } from './pricing.js';
@@ -22,6 +23,8 @@ export interface CheckoutInput {
   /** The seats the buyer believes they are paying for. Must all be held by this session. */
   seatIds: string[];
   paymentMethod: string;
+  /** The buyer's user id; null or absent for the crowd simulator's bots, which have no account. */
+  userId?: string | null;
 }
 
 export interface CheckoutDeps {
@@ -51,6 +54,7 @@ export interface CheckoutDeps {
 export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promise<StoredResponse> {
   const { db, holds, idempotency, metrics } = deps;
   const { eventId, session, idempotencyKey, paymentMethod } = input;
+  const userId = input.userId ?? null;
   const stop = metrics.checkoutDuration.startTimer();
 
   // Hash the request as sent (not server state), so a retry after success still matches and replays.
@@ -82,10 +86,21 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
     let payment!: PaymentRecord;
     try {
       orderId = await withTx(db, async (tx) => {
+        if (userId) {
+          // A guest gets their row on their first order (docs/design/accounts.md, section 3.2).
+          await tx.query('INSERT INTO users (id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
+          // The first lock this transaction takes: two orders by one person run one after
+          // the other, and the CHECK refuses the one that would pass the limit (section 5).
+          await tx.query(
+            `INSERT INTO event_purchase_totals (event_id, user_id, seats) VALUES ($1, $2, $3)
+             ON CONFLICT (event_id, user_id) DO UPDATE SET seats = event_purchase_totals.seats + EXCLUDED.seats`,
+            [eventId, userId, seatIds.length],
+          );
+        }
         const { rows } = await tx.query<{ id: string }>(
-          `INSERT INTO orders (event_id, session_id, subtotal_cents, fees_cents, total_cents)
-           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [eventId, session, price.subtotalCents, price.feesCents, price.totalCents],
+          `INSERT INTO orders (event_id, session_id, user_id, subtotal_cents, fees_cents, total_cents)
+           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+          [eventId, session, userId, price.subtotalCents, price.feesCents, price.totalCents],
         );
         const id = rows[0]!.id;
         await tx.query(`INSERT INTO order_seats (order_id, event_id, seat_id) SELECT $1, $2, unnest($3::uuid[])`, [
@@ -103,6 +118,9 @@ export async function checkout(deps: CheckoutDeps, input: CheckoutInput): Promis
         return id;
       });
     } catch (err) {
+      if (userId && isCheckViolation(err, 'purchase_limit')) {
+        throw limitReached(await remainingSeats(db, eventId, userId));
+      }
       if (isUniqueViolation(err)) {
         metrics.checkouts.inc({ result: 'conflict' });
         throw new AppError(409, 'seats_unavailable', 'One or more of your seats were just purchased by someone else.');

@@ -231,6 +231,7 @@ export class CrowdSimulator {
     const res = await checkout(this.deps, {
       eventId: bot.eventId,
       session: bot.session,
+      userId: null, // bots have no account, so no per-person limit
       idempotencyKey: randomUUID(),
       seatIds: pick,
       paymentMethod: declined ? 'pm_card_chargeDeclined' : 'pm_card_visa',

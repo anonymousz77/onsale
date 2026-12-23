@@ -23,6 +23,7 @@ import { EventsRepo } from './events/eventsRepo.js';
 import { SeatMapCache } from './events/seatMapCache.js';
 import { StatsCache } from './events/statsCache.js';
 import { createBackground, type Background } from './lib/background.js';
+import { sentryReporter, type ReportError } from './lib/errorReporting.js';
 import { createMaintenanceTrigger } from './maintenance.js';
 import { IdempotencyStore } from './checkout/idempotency.js';
 import { MockPaymentProvider, StripePaymentProvider, type PaymentProvider } from './payments/provider.js';
@@ -30,6 +31,10 @@ import { CrowdSimulator } from './sim/simulator.js';
 import { registerRoutes } from './routes/index.js';
 import { TicketCodes } from './tickets/codes.js';
 import { Outbox } from './outbox/outbox.js';
+import { BuiltinAuth } from './auth/builtin.js';
+import type { AuthProvider } from './auth/provider.js';
+import { UserTokens, type UserClaims } from './auth/tokens.js';
+import { registerAuthRoutes } from './routes/auth.js';
 
 export interface Services {
   config: Config;
@@ -53,12 +58,17 @@ export interface Services {
   outbox: Outbox;
   /** Run work after the response (waitUntil on Vercel). */
   background: Background;
+  /** Unexpected failures go to error monitoring (Sentry when SENTRY_DSN is set). */
+  reportError: ReportError;
   log: CrowdSimulatorLog;
+  /** Who a buyer is: guests, accounts and their tokens. */
+  auth: AuthProvider;
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     access?: AccessClaims;
+    user?: UserClaims;
   }
   interface FastifyContextConfig {
     /** Responses from this route may kick off background maintenance (at most every 30 s). */
@@ -98,7 +108,10 @@ export function createServices(
       ? new StripePaymentProvider(config.STRIPE_SECRET_KEY!, undefined, { timeoutMs: 5_000, maxNetworkRetries: 0 })
       : provider);
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
-  const background = createBackground(log);
+  // Background failures are caught (never unhandled), so they are reported explicitly.
+  let reportError: ReportError = () => undefined;
+  const background = createBackground(log, (err) => reportError(err, { where: 'background' }));
+  reportError = sentryReporter(background);
   const tickets = new TicketCodes(config.TICKET_SIGNING_KEY);
   const outbox = new Outbox({ db, tickets, background, onParked: () => metrics.outboxParked.inc(), log });
   const simulator = new CrowdSimulator(
@@ -124,7 +137,9 @@ export function createServices(
     tickets,
     outbox,
     background,
+    reportError,
     log,
+    auth: new BuiltinAuth({ db, redis, tokens: new UserTokens(config.AUTH_SIGNING_KEY) }),
   };
 }
 
@@ -197,7 +212,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
     origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()),
     // @fastify/cors only allows GET, HEAD and POST by default; the cart uses PUT and DELETE.
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE'],
-    allowedHeaders: ['content-type', 'authorization', 'idempotency-key', 'x-session-id'],
+    allowedHeaders: ['content-type', 'authorization', 'idempotency-key'],
   });
   if (config.RATE_LIMIT_ENABLED)
     await app.register(rateLimit, {
@@ -221,6 +236,8 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
           accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           queueToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           orderToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          userToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          adminToken: { type: 'http', scheme: 'bearer', description: 'ADMIN_TOKEN, for scripts and CI' },
         },
       },
     },
@@ -255,11 +272,22 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
       return reply.status(status).send({ error: { code: 'request_error', message: (err as Error).message } });
     }
     req.log.error({ err }, 'unhandled error');
+    services.reportError(err, { method: req.method, route: req.routeOptions.url ?? req.url, requestId: req.id });
     return reply.status(500).send({ error: { code: 'internal_error', message: 'Something went wrong', requestId: req.id } });
   });
 
   await registerRoutes(app, services);
+  await registerAuthRoutes(app, services);
   return app;
+}
+
+/** Guard for routes that need a signed-in user or guest (docs/design/accounts.md, section 3.7). */
+export function requireUser(services: Services) {
+  return async (req: FastifyRequest) => {
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) throw new AppError(401, 'auth_required', 'Sign in or continue as a guest.');
+    req.user = await services.auth.verifyAccess(header.slice(7));
+  };
 }
 
 /** Guard for routes only admitted shoppers may call. */

@@ -20,3 +20,7 @@ dump.rdb
 
 # Temporary compiled output from the Vercel entry test
 apps/api/.entry-check-*/
+
+# Playwright output
+apps/web/playwright-report/
+apps/web/test-results/

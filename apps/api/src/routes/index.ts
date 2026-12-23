@@ -2,9 +2,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { requireAccess, type Services } from '../buildApp.js';
+import { limitReached, remainingSeats } from '../checkout/limits.js';
+import { requireAccess, requireUser, type Services } from '../buildApp.js';
 import { AppError } from '../lib/errors.js';
-import { WaitingRoom } from '../queue/waitingRoom.js';
 import { allInPrice } from '../checkout/pricing.js';
 import { checkout } from '../checkout/checkout.js';
 import { resetEvent } from '../events/reset.js';
@@ -22,6 +22,8 @@ import Stripe from 'stripe';
 const SIMULATOR_RUN_LIMIT_MS = 120_000;
 
 const EventParams = z.object({ eventId: z.uuid() });
+/** Admins send their password again on destructive calls (docs/design/accounts.md, section 6). */
+const AdminPassword = z.string().min(1).max(128).optional();
 
 const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
 
@@ -38,6 +40,16 @@ const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.stri
 export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   const app = fastify.withTypeProvider<ZodTypeProvider>();
   const guard = requireAccess(s);
+
+  /** ADMIN_TOKEN (scripts and CI), or a signed-in admin who sent their password again. */
+  const isAdmin = async (header: string | undefined, password: string | undefined): Promise<boolean> => {
+    if (s.config.ADMIN_TOKEN && bearerMatches(header, s.config.ADMIN_TOKEN)) return true;
+    const token = bearer(header);
+    if (!token) return false;
+    const claims = await s.auth.verifyAccess(token).catch(() => null);
+    if (!claims || claims.guest) return false;
+    return s.auth.checkAdmin(claims.id, password);
+  };
 
   // ---- Stripe webhooks (docs/design/payments.md, section 5) -------------------
 
@@ -179,12 +191,14 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.post(
     '/events/:eventId/queue',
     {
+      preHandler: requireUser(s),
       config: { rateLimit: { max: 20, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['queue'],
         summary:
-          'Join the waiting room. Returns a signed queue token for polling. Send an earlier queue token ' +
-          'as a Bearer token to rejoin and keep your place.',
+          'Join the waiting room as the signed-in user or guest. Returns a signed queue token for polling. ' +
+          'Joining again, from any tab, keeps the same place.',
+        security: [{ userToken: [] }],
         params: EventParams,
         body: z.object({}).passthrough().default({}),
       },
@@ -192,10 +206,8 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     async (req) => {
       const { eventId } = req.params;
       await s.events.get(eventId); // 404 for unknown events
-      // The server always picks the session id. Rejoining reuses the one inside a valid token for this event.
-      const earlier = bearer(req.headers.authorization);
-      const prior = earlier ? await s.tokens.verifyQueue(earlier).catch(() => null) : null;
-      const sessionId = prior && prior.eventId === eventId ? prior.session : WaitingRoom.newSessionId();
+      // One place in line per user: the queue session is the user id.
+      const sessionId = req.user!.id;
       const result = await s.room.join(eventId, sessionId);
       if (result === 'joined') s.metrics.queueJoins.inc();
       await admitIfDue(s, eventId);
@@ -278,6 +290,10 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       const unknown = req.body.seatIds.find((id) => !byId.has(id));
       if (unknown) throw new AppError(400, 'invalid_seats', `Seat ${unknown} does not belong to this event`);
 
+      // Don't let a buyer hold seats they could never pay for; Postgres at checkout has the final word.
+      const remaining = await remainingSeats(s.db, eventId, req.access!.session);
+      if (req.body.seatIds.length > remaining) throw limitReached(remaining);
+
       const result = await s.holds.hold(eventId, req.access!.session, req.body.seatIds);
       s.metrics.holdAttempts.inc({ result: result.ok ? 'ok' : result.reason });
       if (!result.ok) {
@@ -296,7 +312,13 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get(
     '/events/:eventId/cart',
     { preHandler: guard, schema: { tags: ['cart'], security: [{ accessPass: [] }], params: EventParams } },
-    async (req) => s.holds.cart(req.params.eventId, req.access!.session),
+    async (req) => {
+      const [cart, remaining] = await Promise.all([
+        s.holds.cart(req.params.eventId, req.access!.session),
+        remainingSeats(s.db, req.params.eventId, req.access!.session),
+      ]);
+      return { ...cart, remaining };
+    },
   );
 
   app.delete(
@@ -328,6 +350,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       const result = await checkout(s, {
         eventId: req.params.eventId,
         session: req.access!.session,
+        userId: req.access!.session,
         idempotencyKey: req.headers['idempotency-key'],
         seatIds: req.body.seatIds,
         paymentMethod: req.body.paymentMethod,
@@ -348,16 +371,26 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     {
       schema: {
         tags: ['checkout'],
-        summary: 'An order and its tickets. Authorize with the orderToken checkout returned.',
-        security: [{ orderToken: [] }],
+        summary: "An order and its tickets. Authorize with the orderToken checkout returned, or as the order's owner.",
+        security: [{ orderToken: [] }, { userToken: [] }],
         params: z.object({ orderId: z.uuid() }),
       },
     },
     async (req, reply) => {
       const token = bearer(req.headers.authorization);
-      if (!token) throw new AppError(401, 'invalid_order_token', 'This order link is invalid or has expired.');
-      const tokenOrder = await s.tokens.verifyOrder(token);
-      if (tokenOrder !== req.params.orderId) throw new AppError(403, 'forbidden', 'This token is for a different order.');
+      if (!token) throw new AppError(401, 'auth_required', 'Sign in, or open the order from the device you bought on.');
+      // The order token first; otherwise it must be the owner's user token (accounts.md, section 3.7).
+      const tokenOrder = await s.tokens.verifyOrder(token).catch(() => null);
+      if (tokenOrder !== null) {
+        if (tokenOrder !== req.params.orderId) throw new AppError(403, 'forbidden', 'This token is for a different order.');
+      } else {
+        const user = await s.auth.verifyAccess(token);
+        const { rows } = await s.db.query<{ user_id: string | null }>('SELECT user_id FROM orders WHERE id = $1', [
+          req.params.orderId,
+        ]);
+        if (!rows[0]) throw new AppError(404, 'order_not_found', 'This order no longer exists. The demo may have been reset.');
+        if (rows[0].user_id !== user.id) throw new AppError(403, 'forbidden', 'This order belongs to someone else.');
+      }
       reply.header('cache-control', 'no-store');
       return lookupOrder({ ...s, payments: s.lookupPayments }, req.params.orderId);
     },
@@ -397,14 +430,19 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
       schema: {
         tags: ['ops'],
-        summary: 'Release a synthetic crowd into the onsale (demo deployments only)',
+        summary:
+          'Release a synthetic crowd into the onsale. Open in the demo; otherwise for admins (user token and ' +
+          'password, or ADMIN_TOKEN). The run caps apply to everyone.',
+        security: [{}, { userToken: [] }, { adminToken: [] }],
         params: EventParams,
-        body: z.object({ bots: z.number().int().min(1).max(2000) }),
+        body: z.object({ bots: z.number().int().min(1).max(2000), password: AdminPassword }),
       },
     },
     async (req) => {
       const { eventId } = req.params;
-      if (!s.config.DEMO_MODE) throw new AppError(403, 'simulator_disabled', 'The simulator is only available in the demo.');
+      if (!s.config.DEMO_MODE && !(await isAdmin(req.headers.authorization, req.body.password))) {
+        throw new AppError(403, 'admin_required', 'Only an admin can start the crowd simulator here.');
+      }
       await s.events.get(eventId);
       // Checked before claiming a run, so a click on a sold-out onsale doesn't use up the budget.
       if (await s.simulator.isSoldOut(eventId)) {
@@ -427,15 +465,19 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
       schema: {
         tags: ['ops'],
-        summary: 'Reset the onsale. Admin token required, except in the demo once the event is ≥ 90% sold.',
+        summary:
+          'Reset the onsale. For admins (user token and password, or ADMIN_TOKEN); in the demo, also for anyone ' +
+          'once the event is at least 90% sold.',
+        security: [{}, { userToken: [] }, { adminToken: [] }],
         params: EventParams,
+        // Optional: scripts and the maintenance workflow POST with no body at all.
+        body: z.object({ password: AdminPassword }).passthrough().nullish(),
       },
     },
     async (req) => {
       const { eventId } = req.params;
-      const isAdmin = !!s.config.ADMIN_TOKEN && bearerMatches(req.headers.authorization, s.config.ADMIN_TOKEN);
-      if (!isAdmin) {
-        if (!s.config.DEMO_MODE) throw new AppError(403, 'reset_not_allowed', 'Resetting needs an admin token.');
+      if (!(await isAdmin(req.headers.authorization, req.body?.password))) {
+        if (!s.config.DEMO_MODE) throw new AppError(403, 'admin_required', 'Only an admin can reset the onsale.');
         const { seats } = await s.events.seats(eventId);
         const { ticketsSold } = await s.events.salesSummary(eventId);
         if (ticketsSold < seats.length * 0.9) {

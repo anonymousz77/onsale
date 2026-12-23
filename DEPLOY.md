@@ -45,11 +45,15 @@ simulator work without a long-running process.
    | --- | --- |
    | `ACCESS_TOKEN_SECRET` | random, 64 hex characters |
    | `TICKET_SIGNING_KEY` | Ed25519 private key, PKCS8 DER, base64 (signs ticket QR codes) |
-   | `ADMIN_TOKEN` | random; resets the onsale at any time |
+   | `ADMIN_TOKEN` | random; for scripts and CI: resets the onsale and starts the simulator at any time |
    | `METRICS_TOKEN` | random; required to read `/metrics` |
    | `MAINTENANCE_TOKEN` | random; same value as the GitHub secret below |
    | `DEMO_MODE` | `true` for the public demo (simulator, visitor resets, auto-reset) |
    | `CORS_ORIGIN` | the web URLs, comma-separated |
+   | `AUTH_SIGNING_KEY` | Ed25519 key for user tokens (generated like the ticket key below) |
+   | `AUTH_GUEST_RATE_PER_MIN` | optional; guests one IP may create per minute (default 20) |
+   | `SENTRY_DSN` | optional; the `onsale-api` Sentry project's DSN. Unset means no error reports |
+   | `SENTRY_TRACES_SAMPLE_RATE` | optional; share of requests traced (default 0.05) |
 
    Generate secrets with `openssl rand -hex 32` and pipe them straight into
    `vercel env add NAME production`, so they never appear in your terminal history. The
@@ -60,19 +64,41 @@ simulator work without a long-running process.
      | vercel env add TICKET_SIGNING_KEY production
    ```
 
-   Changing it invalidates every ticket already issued.
+   Changing it invalidates every ticket already issued. `AUTH_SIGNING_KEY` is made the same
+   way (`| vercel env add AUTH_SIGNING_KEY production`); changing it signs everyone out, and
+   guests lose their guest identity.
 
    On Vercel (`VERCEL=1`) these default automatically: `PG_POOL_MAX=3`,
    `DATABASE_POOLER=transaction`, `MAINTENANCE_INTERVAL_MS=0`, `CLIENT_IP_HEADER=x-real-ip`,
    `RATE_LIMIT_STORE=memory` and the simulator caps below. Any of them can be overridden.
-4. **Web environment variable:** `VITE_API_URL=https://onsale-api.vercel.app`. The web
-   app's Content-Security-Policy (`apps/web/vercel.json`) allows only that API origin; change
-   both together.
+4. **Web environment variables:** `VITE_API_URL=https://onsale-api.vercel.app`, and
+   optionally `VITE_SENTRY_DSN` (the `onsale-web` Sentry project's DSN, a public value, so
+   add it with `--type config`). `VITE_SENTRY_ENVIRONMENT` and `VITE_SENTRY_RELEASE` are
+   optional labels for those reports (the environment defaults to the build mode). The web
+   app's Content-Security-Policy (`apps/web/vercel.json`) allows only that API origin and
+   Sentry's ingest host; change them together.
+
+   Error reports never include request bodies, cookies or auth headers, so passwords and
+   tokens stay out of Sentry. Web builds ship public source maps (the code is open source),
+   which keeps browser stack traces readable without uploading anything.
 5. **GitHub secrets** for the maintenance workflow: `MAINTENANCE_URL`
    (`https://onsale-api.vercel.app/internal/maintenance`) and `MAINTENANCE_TOKEN`.
 6. **Deploy** with `vercel deploy --prod` from the repository root, once linked to each
    project. Then check `https://onsale-api.vercel.app/readyz`, which should return
    `{"ok":true,"db":true,"redis":true}`.
+7. **Make yourself an admin** (optional). Admins can reset the onsale and start the crowd
+   simulator outside demo mode, entering their password each time. Sign up on the site, copy
+   your user id from the account menu, then run, with the production database URLs in your
+   environment:
+
+   ```sh
+   npm run grant-admin -w apps/api -- <your-user-id>
+   ```
+
+   It uses `DATABASE_URL_UNPOOLED` when set. It grants by id, never by email (emails aren't
+   verified), and refuses guests. Sign out and back in to see the admin controls on Live
+   ops. To remove the role: `UPDATE users SET role = 'user' WHERE id = '<id>'`; it takes
+   effect on the next call.
 
 ## Staying inside the free limits
 
