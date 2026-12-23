@@ -45,13 +45,11 @@
 
 .qu-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; }
 
-@media (max-width: 900px) and (min-width: 601px) {
-  .qu { column-gap: 28px; grid-template-columns: auto minmax(0, 1fr) minmax(0, 260px); }
-  .qu-say h1 { font-size: 3rem; }
-}
-
-/* Phones: the place, the facts and the hold fill the first screen; the sentence and the fold sit just below it. */
-@media (max-width: 600px) {
+/*
+ * Phones, tablets and zoomed windows (up to 900 px, where three columns leave the words no room): the place, the facts
+ * and the hold fill the first screen; the sentence and the fold sit just below it.
+ */
+@media (max-width: 900px) {
   .qu, .qu[data-phase] { display: flex; flex-direction: column; align-items: stretch; padding: 16px 18px calc(22px + env(safe-area-inset-bottom)); min-height: calc(100dvh - var(--head) + var(--more, 0px)); }
   .qu > :is(.qu-place, .qu-finding, .qu-turn) { margin-top: auto; }
   .qu-place { margin: auto 0 0 -6px; }

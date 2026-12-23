@@ -28,3 +28,9 @@
   .au .mast-flat ~ .au-card { margin-top: 0; }
   .au .cap { position: static; align-self: flex-start; margin-top: 16px; font-size: var(--t-sm); }
 }
+/* Short windows wider than a phone: the card is in the flow, so the page grows with it, and the caption follows it. */
+@media (max-height: 620px) and (min-width: 601px) {
+  .au { display: flex; flex-direction: column; align-items: flex-end; padding: 24px 40px 32px; }
+  .au-card { position: relative; inset: auto; }
+  .au .cap { position: static; align-self: flex-end; margin-top: 16px; }
+}
