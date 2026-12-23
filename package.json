@@ -17,5 +17,10 @@
   },
   "devDependencies": {
     "concurrently": "^10.0.6"
+  },
+  "overrides": {
+    "@fastify/static": {
+      "content-disposition": "^2.0.1"
+    }
   }
 }
