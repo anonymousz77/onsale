@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, money, type Stats } from '../lib/api';
 import { opsPollMs, useEvent, useStats } from '../lib/hooks';
-import { REPO_URL } from '../components/Layout';
+import { REPO_URL } from '../components/Header';
 import { useAuth, withUser } from '../lib/auth';
 
 const HISTORY = 90; // samples in the sparklines: one a second while busy, one per 5 s when quiet

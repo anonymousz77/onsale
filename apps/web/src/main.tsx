@@ -1,47 +1,43 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createBrowserRouter, RouterProvider } from 'react-router';
-import { Layout } from './components/Layout';
-import { EventPage } from './pages/EventPage';
-import { QueuePage } from './pages/QueuePage';
-import { SeatsPage } from './pages/SeatsPage';
-import { OrderPage } from './pages/OrderPage';
-import { OpsPage } from './pages/OpsPage';
-import { SignInPage, SignUpPage } from './pages/AuthPages';
-import { MyTicketsPage } from './pages/MyTicketsPage';
-import { NotFound } from './pages/NotFound';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { CSPProvider } from '@base-ui/react/csp-provider';
+// Only the files that are used: one weight of the display face, the variable body and mono.
+import '@fontsource/dela-gothic-one/latin-400.css';
+import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css';
+import './tokens.css';
+import './base.css';
+import './ui/ui.css';
+import './app.css';
+import { Shell } from './components/Shell';
 import { RouteError } from './pages/RouteError';
-// Self-hosted fonts: no third-party requests, no layout shift from a slow font CDN.
-import '@fontsource/big-shoulders-display/800';
-import '@fontsource/big-shoulders-display/900';
-import '@fontsource/atkinson-hyperlegible/400';
-import '@fontsource/atkinson-hyperlegible/700';
-import './styles.css';
-import { initMonitoring } from './lib/monitoring';
-
-initMonitoring();
+import { NotFound } from './pages/NotFound';
+import { loadMonitoring } from './lib/report';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
 });
 
+// Each route is its own chunk.
 const router = createBrowserRouter([
   {
-    element: <Layout />,
-    // Inside the layout, so the header and footer stay when a screen crashes.
+    element: <Shell />,
+    // Inside the shell, so the header and footer stay when a screen crashes.
     children: [
       {
         errorElement: <RouteError />,
         children: [
-          { path: '/', element: <EventPage /> },
-          { path: '/queue', element: <QueuePage /> },
-          { path: '/seats', element: <SeatsPage /> },
-          { path: '/orders/:orderId', element: <OrderPage /> },
-          { path: '/ops', element: <OpsPage /> },
-          { path: '/signin', element: <SignInPage /> },
-          { path: '/signup', element: <SignUpPage /> },
-          { path: '/me', element: <MyTicketsPage /> },
+          { path: '/', lazy: () => import('./pages/EventPage').then((m) => ({ Component: m.EventPage })) },
+          { path: '/queue', lazy: () => import('./pages/QueuePage').then((m) => ({ Component: m.QueuePage })) },
+          { path: '/seats', lazy: () => import('./pages/SeatsPage').then((m) => ({ Component: m.SeatsPage })) },
+          { path: '/orders/:orderId', lazy: () => import('./pages/OrderPage').then((m) => ({ Component: m.OrderPage })) },
+          { path: '/ops', lazy: () => import('./pages/OpsPage').then((m) => ({ Component: m.OpsPage })) },
+          { path: '/signin', lazy: () => import('./pages/AuthPages').then((m) => ({ Component: m.SignInPage })) },
+          { path: '/signup', lazy: () => import('./pages/AuthPages').then((m) => ({ Component: m.SignUpPage })) },
+          { path: '/tickets', lazy: () => import('./pages/MyTicketsPage').then((m) => ({ Component: m.MyTicketsPage })) },
+          { path: '/me', element: <Navigate to="/tickets" replace /> },
           { path: '*', element: <NotFound /> },
         ],
       },
@@ -51,8 +47,13 @@ const router = createBrowserRouter([
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <CSPProvider disableStyleElements>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </CSPProvider>
   </StrictMode>,
 );
+
+const idle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 2000));
+idle(() => void loadMonitoring());
