@@ -29,7 +29,7 @@ const router = createBrowserRouter([
       {
         errorElement: <RouteError />,
         children: [
-          { path: '/', lazy: () => import('./pages/EventPage').then((m) => ({ Component: m.EventPage })) },
+          { path: '/', lazy: () => import('./pages/LandingPage').then((m) => ({ Component: m.LandingPage })) },
           { path: '/queue', lazy: () => import('./pages/QueuePage').then((m) => ({ Component: m.QueuePage })) },
           { path: '/seats', lazy: () => import('./pages/SeatsPage').then((m) => ({ Component: m.SeatsPage })) },
           { path: '/orders/:orderId', lazy: () => import('./pages/OrderPage').then((m) => ({ Component: m.OrderPage })) },
@@ -37,6 +37,7 @@ const router = createBrowserRouter([
           { path: '/signin', lazy: () => import('./pages/AuthPages').then((m) => ({ Component: m.SignInPage })) },
           { path: '/signup', lazy: () => import('./pages/AuthPages').then((m) => ({ Component: m.SignUpPage })) },
           { path: '/tickets', lazy: () => import('./pages/MyTicketsPage').then((m) => ({ Component: m.MyTicketsPage })) },
+          { path: '/door', lazy: () => import('./pages/DoorPage').then((m) => ({ Component: m.DoorPage })) },
           { path: '/me', element: <Navigate to="/tickets" replace /> },
           { path: '*', element: <NotFound /> },
         ],

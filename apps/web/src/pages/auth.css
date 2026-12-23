@@ -1,0 +1,30 @@
+/* Sign in and save account: the gate with flag K on the mast, one white card on the right. */
+.au { position: relative; min-height: calc(100dvh - var(--head)); }
+.au-card { position: absolute; right: 40px; top: 32px; width: min(480px, calc(100vw - 80px)); padding: 30px 34px 32px; background: var(--panel); color: var(--text); }
+.au-card h1 { font-size: 2.25rem; outline: 0; }
+.au-intro { margin-top: 12px; color: var(--text-2); }
+.au-tabs { margin: 22px 0 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.au-field { margin-top: 18px; }
+.au-field label { display: block; font-weight: 700; }
+.au-field input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border: 0; border-bottom: 3px solid var(--edge); border-radius: 0; background: var(--tint); color: var(--text); font: 500 1.0625rem/1 var(--body); }
+.au-field input:focus-visible { outline-offset: 2px; }
+.au-field input[aria-invalid] { border-bottom-color: var(--bad); }
+.au-pw { position: relative; }
+.au-pw input { padding-right: 104px; }
+.au-show { position: absolute; right: 4px; bottom: 7px; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--text); font: 700 var(--t-sm)/1 var(--body); cursor: pointer; }
+.au-show .icon { width: 20px; height: 20px; }
+.au-show[aria-label='Hide password'] .icon { opacity: 0.55; }
+.au-error { margin-top: 8px; color: var(--bad); font-weight: 600; line-height: 1.4; }
+.au-form-error { margin-top: 18px; outline-offset: 4px; }
+.au-inline { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
+.au-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 26px; }
+.au-guest { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--text); }
+
+@media (max-width: 900px) and (min-width: 601px) { .au-card { width: min(480px, 58vw); padding: 26px 26px 28px; } }
+@media (max-width: 600px) {
+  .au { display: flex; flex-direction: column; padding: 0 18px 20px; }
+  .au-card { position: relative; inset: auto; width: auto; margin-top: 34dvh; padding: 24px 20px 26px; }
+  .au-card h1 { font-size: 2rem; }
+  .au .mast-flat ~ .au-card { margin-top: 0; }
+  .au .cap { position: static; align-self: flex-start; margin-top: 16px; font-size: var(--t-sm); }
+}
