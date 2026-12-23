@@ -33,6 +33,17 @@ export function saveSession(s: BuyerSession): void {
   }
 }
 
+/** Forget this tab's shop tokens, whatever event they were for, and return them. */
+export function takeSession(): BuyerSession | null {
+  try {
+    const raw = sessionStorage.getItem(KEY);
+    sessionStorage.removeItem(KEY);
+    return raw ? (JSON.parse(raw) as BuyerSession) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function clearAccess(eventId: string): void {
   const s = loadSession(eventId);
   if (s) saveSession({ eventId: s.eventId, queueToken: s.queueToken });

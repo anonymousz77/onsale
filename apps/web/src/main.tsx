@@ -8,6 +8,8 @@ import { QueuePage } from './pages/QueuePage';
 import { SeatsPage } from './pages/SeatsPage';
 import { OrderPage } from './pages/OrderPage';
 import { OpsPage } from './pages/OpsPage';
+import { SignInPage, SignUpPage } from './pages/AuthPages';
+import { MyTicketsPage } from './pages/MyTicketsPage';
 import { NotFound } from './pages/NotFound';
 import { RouteError } from './pages/RouteError';
 // Self-hosted fonts: no third-party requests, no layout shift from a slow font CDN.
@@ -34,6 +36,9 @@ const router = createBrowserRouter([
           { path: '/seats', element: <SeatsPage /> },
           { path: '/orders/:orderId', element: <OrderPage /> },
           { path: '/ops', element: <OpsPage /> },
+          { path: '/signin', element: <SignInPage /> },
+          { path: '/signup', element: <SignUpPage /> },
+          { path: '/me', element: <MyTicketsPage /> },
           { path: '*', element: <NotFound /> },
         ],
       },

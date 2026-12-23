@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { api, ApiError, money, type OrderView } from '../lib/api';
 import { formatDate, useEvent } from '../lib/hooks';
 import { loadOrderToken } from '../lib/orderTokens';
+import { useAuth, withUser } from '../lib/auth';
 
 /**
  * An order and its tickets, loaded from the API with the order token this browser saved at
@@ -13,11 +14,13 @@ import { loadOrderToken } from '../lib/orderTokens';
 export function OrderPage() {
   const { orderId = '' } = useParams();
   const token = loadOrderToken(orderId);
+  const auth = useAuth();
   const { data: event } = useEvent();
   const { data: order, error } = useQuery({
-    queryKey: ['order', orderId],
-    queryFn: () => api.order(orderId, token!),
-    enabled: !!token,
+    // The order token saved at checkout first; otherwise the signed-in owner may open it.
+    queryKey: ['order', orderId, token ? 'order-token' : auth?.user.id],
+    queryFn: () => (token ? api.order(orderId, token) : withUser((userToken) => api.order(orderId, userToken))),
+    enabled: !!token || !!auth,
     retry: (n, err) => !(err instanceof ApiError && [400, 401, 403, 404].includes(err.status)) && n < 2,
     // Keep checking while the payment is being confirmed or the tickets are being issued.
     refetchInterval: (q) => {
@@ -26,9 +29,11 @@ export function OrderPage() {
     },
   });
 
-  if (!token) {
+  if (!token && !auth) {
     return (
-      <Message title="Order not found here">This order isn’t saved in this browser. Open it on the device you bought on.</Message>
+      <Message title="Order not found here">
+        This order isn’t saved in this browser. <Link to="/signin">Sign in</Link>, or open it on the device you bought on.
+      </Message>
     );
   }
   if (error) {
