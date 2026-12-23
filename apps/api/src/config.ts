@@ -23,6 +23,10 @@ const EnvSchema = z.object({
   ACCESS_TOKEN_SECRET: z.string().min(32).optional(),
   /** Ed25519 private key (PKCS8 DER, base64) that signs ticket codes. Required outside development and test. */
   TICKET_SIGNING_KEY: z.string().min(40).optional(),
+  /** Signs user access and refresh tokens (Ed25519, PKCS8 DER, base64). Separate from the ticket key. */
+  AUTH_SIGNING_KEY: z.string().min(40).optional(),
+  /** Guests one IP may create per minute. */
+  AUTH_GUEST_RATE_PER_MIN: z.coerce.number().int().positive().default(20),
   /** Shared secret for admin actions (reset the onsale at any time). Unset = admin disabled. */
   ADMIN_TOKEN: z.string().min(16).optional(),
   /** When set, GET /metrics requires it as a Bearer token. */
@@ -55,7 +59,8 @@ const EnvSchema = z.object({
   ACCESS_WINDOW_SEC: z.coerce.number().int().positive().default(600),
   /** How long a seat hold lasts before seats return to the pool. */
   HOLD_TTL_SEC: z.coerce.number().int().positive().default(300),
-  MAX_SEATS_PER_SESSION: z.coerce.number().int().positive().default(8),
+  /** One cart's seats; never more than the per-person limit (8). */
+  MAX_SEATS_PER_SESSION: z.coerce.number().int().positive().max(8).default(8),
 
   /** 'mock' needs no account and is used by the public demo; 'stripe' uses PaymentIntents in test mode. */
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).default('mock'),
@@ -154,7 +159,11 @@ function platformDefaults(onVercel: boolean): PlatformDefaults {
       };
 }
 
-export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET' | 'TICKET_SIGNING_KEY' | keyof PlatformDefaults> & {
+export type Config = Omit<
+  z.infer<typeof EnvSchema>,
+  'ACCESS_TOKEN_SECRET' | 'TICKET_SIGNING_KEY' | 'AUTH_SIGNING_KEY' | keyof PlatformDefaults
+> & {
+  AUTH_SIGNING_KEY: string;
   ACCESS_TOKEN_SECRET: string;
   TICKET_SIGNING_KEY: string;
 } & PlatformDefaults;
@@ -164,6 +173,13 @@ let throwawayTicketKey: string | undefined;
 function devTicketKey(): string {
   throwawayTicketKey ??= generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
   return throwawayTicketKey;
+}
+
+let throwawayAuthKey: string | undefined;
+/** Dev and test only: a fresh key per process, so a restart signs dev users out. */
+function devAuthKey(): string {
+  throwawayAuthKey ??= generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+  return throwawayAuthKey;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -180,11 +196,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!parsedCfg.TICKET_SIGNING_KEY && !localOnly) {
     throw new Error('TICKET_SIGNING_KEY must be set (an Ed25519 private key, PKCS8 DER, base64) outside development and test');
   }
+  if (!parsedCfg.AUTH_SIGNING_KEY && !localOnly) {
+    throw new Error('AUTH_SIGNING_KEY must be set (an Ed25519 private key, PKCS8 DER, base64) outside development and test');
+  }
   const defaults = platformDefaults(env.VERCEL === '1');
   const cfg: Config = {
     ...parsedCfg,
     ACCESS_TOKEN_SECRET: parsedCfg.ACCESS_TOKEN_SECRET ?? DEV_ONLY_SECRET,
     TICKET_SIGNING_KEY: parsedCfg.TICKET_SIGNING_KEY ?? devTicketKey(),
+    AUTH_SIGNING_KEY: parsedCfg.AUTH_SIGNING_KEY ?? devAuthKey(),
     PG_POOL_MAX: parsedCfg.PG_POOL_MAX ?? defaults.PG_POOL_MAX,
     DATABASE_POOLER: parsedCfg.DATABASE_POOLER ?? defaults.DATABASE_POOLER,
     MAINTENANCE_INTERVAL_MS: parsedCfg.MAINTENANCE_INTERVAL_MS ?? defaults.MAINTENANCE_INTERVAL_MS,
