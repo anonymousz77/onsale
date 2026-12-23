@@ -1,3 +1,4 @@
+import { etaSeconds } from './eta.js';
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { keys, evalScript } from '../lib/redis.js';
@@ -62,6 +63,15 @@ while #admitted < want and budget > 0 do
 end
 if #admitted > 0 then redis.call('HINCRBY', KEYS[3], 'admitted', #admitted) end
 if dropped > 0 then redis.call('HINCRBY', KEYS[3], 'abandoned', dropped) end
+-- The rate buyers actually get in, for the ETA. Only ticks that left people waiting say
+-- anything about capacity; a tick that emptied the queue just ran out of buyers.
+if redis.call('ZCARD', KEYS[1]) > 0 then
+  local observed = #admitted * 1000 / elapsed
+  local prev = tonumber(redis.call('HGET', KEYS[3], 'admitRate'))
+  local rate = observed
+  if prev then rate = prev + (1 - math.exp(-elapsed / 2000)) * (observed - prev) end
+  redis.call('HSET', KEYS[3], 'admitRate', tostring(rate))
+end
 return admitted
 `;
 
@@ -99,7 +109,7 @@ end
 local rank = redis.call('ZRANK', KEYS[1], ARGV[1])
 if not rank then return {'unknown'} end
 redis.call('SET', KEYS[3], '1', 'PX', ARGV[4])
-return {'waiting', rank, redis.call('ZCARD', KEYS[1])}
+return {'waiting', rank, redis.call('ZCARD', KEYS[1]), redis.call('HGET', KEYS[5], 'admitRate') or ''}
 `;
 
 export type QueueStatus =
@@ -171,16 +181,17 @@ export class WaitingRoom {
     const res = (await evalScript(
       this.redis,
       STATUS_LUA,
-      4,
+      5,
       keys.waiting(eventId),
       keys.active(eventId),
       keys.heartbeat(eventId, sessionId),
       keys.claimed(eventId),
+      keys.stats(eventId),
       sessionId,
       String(now),
       String(this.opts.accessWindowSec * 1000),
       String(this.heartbeatMs),
-    )) as [string, (string | number)?, number?];
+    )) as [string, (string | number)?, number?, string?];
     if (res[0] === 'admitted') return { state: 'admitted', expiresAt: Number(res[1]) };
     if (res[0] === 'unknown') return { state: 'unknown' };
     const rank = Number(res[1]);
@@ -189,7 +200,7 @@ export class WaitingRoom {
       position: rank + 1,
       ahead: rank,
       queueSize: Number(res[2]),
-      etaSeconds: Math.ceil((rank + 1) / this.opts.admitRatePerSec),
+      etaSeconds: etaSeconds(rank + 1, res[3] ? Number(res[3]) : null, this.opts.admitRatePerSec),
     };
   }
 
