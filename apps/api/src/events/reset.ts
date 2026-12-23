@@ -5,6 +5,8 @@ import type { EventsRepo } from './eventsRepo.js';
 /** Wipe all sales and live state for one event. Used by tests and the public demo. */
 export async function resetEvent(s: { db: Db; redis: Redis; events: EventsRepo }, eventId: string): Promise<void> {
   await s.db.query('DELETE FROM idempotency_keys WHERE order_id IN (SELECT id FROM orders WHERE event_id = $1)', [eventId]);
+  // Outbox rows have no FK to orders (they may outlive one); drop the ones for these orders.
+  await s.db.query('DELETE FROM outbox WHERE aggregate_id IN (SELECT id FROM orders WHERE event_id = $1)', [eventId]);
   await s.db.query('DELETE FROM orders WHERE event_id = $1', [eventId]);
 
   for (const pattern of [`q:{${eventId}}:*`, `hold:{${eventId}}:*`, `holds:{${eventId}}:*`, `sold:{${eventId}}*`, `hb:{${eventId}}:*`]) {

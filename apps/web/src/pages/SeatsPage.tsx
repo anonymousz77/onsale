@@ -5,6 +5,7 @@ import { api, ApiError, money, type PaymentMethod } from '../lib/api';
 import { bestAvailable, decodeState, placeSeats, type PlacedSeat, type SeatState } from '../lib/seats';
 import { formatCountdown, useEvent, useNow } from '../lib/hooks';
 import { clearAccess, loadSession } from '../lib/session';
+import { saveOrderToken } from '../lib/orderTokens';
 import { Legend, SeatMap } from '../components/SeatMap';
 
 const MAX_SEATS = 8;
@@ -167,14 +168,16 @@ export function SeatsPage() {
     const seatIds = [...mine];
     try {
       const order = await api.checkout(event.id, token, idempotencyKey.current, seatIds, card);
-      const seats = placed.filter((s) => order.seatIds.includes(s.id));
+      saveOrderToken(order.orderId, order.orderToken);
       queryClient.removeQueries({ queryKey: ['availability'] });
       queryClient.removeQueries({ queryKey: ['cart'] });
-      navigate('/confirmation', {
-        state: { order, seats, layout: event.layout, eventName: event.name, venue: event.venue, startsAt: event.startsAt },
-      });
+      navigate(`/orders/${order.orderId}`);
     } catch (err) {
-      if (!(err instanceof ApiError)) throw err;
+      if (!(err instanceof ApiError)) {
+        // Not a server answer (a bug or a browser failure): say so rather than fail silently.
+        setNotice({ tone: 'error', text: 'Something went wrong on this page. Press Pay again: you won’t be charged twice.' });
+        return;
+      }
       if (err.code === 'network_error') {
         setNotice({ tone: 'error', text: `${err.message} Press Pay again: you won’t be charged twice.` });
       } else if (err.status === 401) {

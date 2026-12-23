@@ -6,9 +6,10 @@ import { Layout } from './components/Layout';
 import { EventPage } from './pages/EventPage';
 import { QueuePage } from './pages/QueuePage';
 import { SeatsPage } from './pages/SeatsPage';
-import { ConfirmationPage } from './pages/ConfirmationPage';
+import { OrderPage } from './pages/OrderPage';
 import { OpsPage } from './pages/OpsPage';
 import { NotFound } from './pages/NotFound';
+import { RouteError } from './pages/RouteError';
 // Self-hosted fonts: no third-party requests, no layout shift from a slow font CDN.
 import '@fontsource/big-shoulders-display/800';
 import '@fontsource/big-shoulders-display/900';
@@ -23,13 +24,19 @@ const queryClient = new QueryClient({
 const router = createBrowserRouter([
   {
     element: <Layout />,
+    // Inside the layout, so the header and footer stay when a screen crashes.
     children: [
-      { path: '/', element: <EventPage /> },
-      { path: '/queue', element: <QueuePage /> },
-      { path: '/seats', element: <SeatsPage /> },
-      { path: '/confirmation', element: <ConfirmationPage /> },
-      { path: '/ops', element: <OpsPage /> },
-      { path: '*', element: <NotFound /> },
+      {
+        errorElement: <RouteError />,
+        children: [
+          { path: '/', element: <EventPage /> },
+          { path: '/queue', element: <QueuePage /> },
+          { path: '/seats', element: <SeatsPage /> },
+          { path: '/orders/:orderId', element: <OrderPage /> },
+          { path: '/ops', element: <OpsPage /> },
+          { path: '*', element: <NotFound /> },
+        ],
+      },
     ],
   },
 ]);

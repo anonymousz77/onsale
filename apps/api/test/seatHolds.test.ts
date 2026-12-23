@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SeatHolds } from '../src/holds/seatHolds.js';
 import { firstSeats, reset, setup, type TestContext } from './helpers.js';
 
@@ -62,9 +62,7 @@ describe('SeatHolds', () => {
 
   it('under 200 concurrent buyers racing for the same 2 seats, exactly one wins', async () => {
     const seats = await firstSeats(ctx, 2);
-    const results = await Promise.all(
-      Array.from({ length: 200 }, (_, i) => holds.hold(ctx.eventId, `racer_${i}`, seats)),
-    );
+    const results = await Promise.all(Array.from({ length: 200 }, (_, i) => holds.hold(ctx.eventId, `racer_${i}`, seats)));
     expect(results.filter((r) => r.ok)).toHaveLength(1);
   });
 
@@ -73,5 +71,51 @@ describe('SeatHolds', () => {
     await holds.hold(ctx.eventId, 'alice', [a!]);
     expect(await holds.verifyAndExtend(ctx.eventId, 'alice', [a!, b!], 60)).toEqual([b]);
     expect(await holds.verifyAndExtend(ctx.eventId, 'alice', [a!], 60)).toEqual([]);
+  });
+});
+
+describe('seat catalog', () => {
+  it('checks that Redis has the sold set at most once per window, not on every read', async () => {
+    const { EventsRepo } = await import('../src/events/eventsRepo.js');
+    const repo = new EventsRepo(ctx.db, ctx.services.holds, 5_000);
+    const exists = vi.spyOn(ctx.services.holds, 'isSoldLoaded');
+    try {
+      for (let i = 0; i < 5; i++) await repo.seats(ctx.eventId);
+      expect(exists).toHaveBeenCalledTimes(1);
+    } finally {
+      exists.mockRestore();
+    }
+  });
+});
+
+describe('Lua scripts', () => {
+  it('are sent by hash after the first call, not as full source every time', async () => {
+    const redis = ctx.services.redis;
+    const sent: string[] = [];
+    const original = redis.sendCommand.bind(redis);
+    const send = vi.spyOn(redis, 'sendCommand').mockImplementation((cmd, ...rest) => {
+      sent.push(cmd.name);
+      return original(cmd, ...rest);
+    });
+    try {
+      const seats = await firstSeats(ctx, 6);
+      for (let i = 0; i < 6; i++) await ctx.services.holds.hold(ctx.eventId, `s${i}`, [seats[i]!]);
+      expect(sent.filter((c) => c === 'evalsha').length).toBeGreaterThanOrEqual(6);
+      expect(sent.filter((c) => c === 'eval').length).toBeLessThanOrEqual(1);
+    } finally {
+      send.mockRestore();
+    }
+  });
+});
+
+describe('verifyAndExtend', () => {
+  it('extends the cart together with its holds, so the cart never expires first', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await holds.hold(ctx.eventId, 'extend_session', seats);
+    expect(await holds.verifyAndExtend(ctx.eventId, 'extend_session', seats, 900)).toEqual([]);
+
+    const cart = await holds.cart(ctx.eventId, 'extend_session');
+    expect(cart.seatIds.sort()).toEqual([...seats].sort());
+    expect(cart.expiresAt!).toBeGreaterThan(Date.now() + 850_000);
   });
 });

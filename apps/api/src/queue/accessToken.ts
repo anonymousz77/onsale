@@ -3,6 +3,8 @@ import { AppError } from '../lib/errors.js';
 
 /** A queue token outlives any realistic wait; the waiting-room entry itself expires sooner. */
 const QUEUE_TOKEN_TTL_SEC = 12 * 3600;
+/** Long enough to come back to the confirmation page before the event. */
+const ORDER_TOKEN_TTL = '30d';
 
 export interface AccessClaims {
   session: string;
@@ -53,6 +55,31 @@ export class AccessTokens {
       return { session: payload.sub, eventId: payload.evt };
     } catch {
       throw new AppError(401, 'invalid_queue_token', 'Your place in line could not be verified. Please join the queue again.');
+    }
+  }
+
+  /**
+   * Lets the buyer read one order (and its tickets) later, from any device the token is on.
+   * Its own audience and `kind`, so it is never accepted as an access pass or a queue token.
+   */
+  async issueOrder(orderId: string): Promise<string> {
+    return new SignJWT({ kind: 'order' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(orderId)
+      .setIssuedAt()
+      .setExpirationTime(ORDER_TOKEN_TTL)
+      .setAudience('onsale:order')
+      .sign(this.key);
+  }
+
+  /** The order id the token was issued for. */
+  async verifyOrder(token: string): Promise<string> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, { audience: 'onsale:order', algorithms: ['HS256'] });
+      if (payload.kind !== 'order' || typeof payload.sub !== 'string') throw new Error('malformed claims');
+      return payload.sub;
+    } catch {
+      throw new AppError(401, 'invalid_order_token', 'This order link is invalid or has expired.');
     }
   }
 

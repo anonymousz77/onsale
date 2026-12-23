@@ -1,3 +1,4 @@
+import { evalScript } from './redis.js';
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 
@@ -26,6 +27,6 @@ export async function withRedisLock<T>(
   try {
     return { ran: true, result: await fn() };
   } finally {
-    await redis.eval(RELEASE_LUA, 1, key, token).catch(() => undefined);
+    await evalScript(redis, RELEASE_LUA, 1, key, token).catch(() => undefined);
   }
 }

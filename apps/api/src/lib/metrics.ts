@@ -45,7 +45,23 @@ export function createMetrics() {
     registers: [registry],
   });
 
-  return { registry, httpDuration, queueJoins, queueAdmitted, holdAttempts, checkouts, checkoutDuration, ticketsSold };
+  const outboxParked = new client.Counter({
+    name: 'onsale_outbox_parked_total',
+    help: 'Outbox rows set aside after too many failed attempts',
+    registers: [registry],
+  });
+
+  return {
+    registry,
+    httpDuration,
+    queueJoins,
+    queueAdmitted,
+    holdAttempts,
+    checkouts,
+    checkoutDuration,
+    ticketsSold,
+    outboxParked,
+  };
 }
 
 export type Metrics = ReturnType<typeof createMetrics>;

@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { keys } from '../lib/redis.js';
+import { keys, evalScript } from '../lib/redis.js';
 
 /**
  * Seat holds ("the cart").
@@ -50,13 +50,18 @@ return {'ok'}
 // Confirms the session still owns every seat and extends the holds so they
 // cannot expire while payment is in flight. Returns the seats it does NOT own.
 // KEYS[1..n]=hold keys  ARGV[1]=session ARGV[2]=ttlMs ARGV[3..]=seat ids
+// KEYS[1..n]=hold keys  KEYS[n+1]=cart  ARGV[1]=session ARGV[2]=ttl ms ARGV[3..]=seat ids
 const VERIFY_EXTEND_LUA = `
+local n = #KEYS - 1
 local missing = {}
-for i = 1, #KEYS do
+for i = 1, n do
   if redis.call('GET', KEYS[i]) ~= ARGV[1] then missing[#missing + 1] = ARGV[i + 2] end
 end
 if #missing == 0 then
-  for i = 1, #KEYS do redis.call('PEXPIRE', KEYS[i], ARGV[2]) end
+  for i = 1, n do redis.call('PEXPIRE', KEYS[i], ARGV[2]) end
+  -- The cart lives exactly as long as its holds; otherwise it lapses first and the buyer
+  -- sees an empty cart while their seats are still held.
+  redis.call('PEXPIRE', KEYS[n + 1], ARGV[2])
 end
 return missing
 `;
@@ -82,8 +87,7 @@ return released
 `;
 
 export type HoldResult =
-  | { ok: true; seatIds: string[]; expiresAt: number }
-  | { ok: false; reason: 'sold' | 'held'; seatId: string };
+  { ok: true; seatIds: string[]; expiresAt: number } | { ok: false; reason: 'sold' | 'held'; seatId: string };
 
 export type SeatState = 'available' | 'held' | 'mine' | 'sold';
 
@@ -107,7 +111,8 @@ export class SeatHolds {
   async hold(eventId: string, session: string, seatIds: string[], now = Date.now()): Promise<HoldResult> {
     const unique = [...new Set(seatIds)];
     const ttlMs = this.ttlSec * 1000;
-    const res = (await this.redis.eval(
+    const res = (await evalScript(
+      this.redis,
       HOLD_LUA,
       2 + unique.length,
       keys.sold(eventId),
@@ -130,10 +135,12 @@ export class SeatHolds {
 
   /** Returns seats the session no longer holds. Empty array = all good, holds extended by `extendSec`. */
   async verifyAndExtend(eventId: string, session: string, seatIds: string[], extendSec: number): Promise<string[]> {
-    return (await this.redis.eval(
+    return (await evalScript(
+      this.redis,
       VERIFY_EXTEND_LUA,
-      seatIds.length,
+      seatIds.length + 1,
       ...seatIds.map((s) => keys.hold(eventId, s)),
+      keys.sessionHolds(eventId, session),
       session,
       String(extendSec * 1000),
       ...seatIds,
@@ -142,7 +149,8 @@ export class SeatHolds {
 
   async commitSold(eventId: string, session: string, seatIds: string[]): Promise<void> {
     if (seatIds.length === 0) return;
-    await this.redis.eval(
+    await evalScript(
+      this.redis,
       COMMIT_LUA,
       2 + seatIds.length,
       keys.sold(eventId),
@@ -153,7 +161,8 @@ export class SeatHolds {
   }
 
   async release(eventId: string, session: string): Promise<number> {
-    return (await this.redis.eval(
+    return (await evalScript(
+      this.redis,
       RELEASE_LUA,
       1,
       keys.sessionHolds(eventId, session),

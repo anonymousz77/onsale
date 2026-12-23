@@ -28,6 +28,8 @@ import { IdempotencyStore } from './checkout/idempotency.js';
 import { MockPaymentProvider, StripePaymentProvider, type PaymentProvider } from './payments/provider.js';
 import { CrowdSimulator } from './sim/simulator.js';
 import { registerRoutes } from './routes/index.js';
+import { TicketCodes } from './tickets/codes.js';
+import { Outbox } from './outbox/outbox.js';
 
 export interface Services {
   config: Config;
@@ -42,9 +44,16 @@ export interface Services {
   stats: StatsCache;
   idempotency: IdempotencyStore;
   payments: PaymentProvider;
+  /** The same provider with a short timeout and no retries, for settling inside a buyer's request. */
+  lookupPayments: PaymentProvider;
   simulator: CrowdSimulator;
+  /** Signs and verifies ticket codes. */
+  tickets: TicketCodes;
+  /** Side effects of status changes, such as issuing tickets. */
+  outbox: Outbox;
   /** Run work after the response (waitUntil on Vercel). */
   background: Background;
+  log: CrowdSimulatorLog;
 }
 
 declare module 'fastify' {
@@ -72,7 +81,7 @@ export function createServices(
     onAdmitted: (_eventId, count) => metrics.queueAdmitted.inc(count),
   });
   const holds = new SeatHolds(redis, config.HOLD_TTL_SEC);
-  const events = new EventsRepo(db, holds);
+  const events = new EventsRepo(db, holds, config.NODE_ENV === 'test' ? 0 : 5_000);
   const seatMap = new SeatMapCache(events, holds, config.NODE_ENV === 'test' ? 0 : 250);
   const idempotency = new IdempotencyStore(db);
   const provider =
@@ -83,13 +92,20 @@ export function createServices(
           maxNetworkRetries: config.STRIPE_MAX_NETWORK_RETRIES,
         })
       : new MockPaymentProvider());
+  const lookupPayments =
+    payments ??
+    (config.PAYMENT_PROVIDER === 'stripe'
+      ? new StripePaymentProvider(config.STRIPE_SECRET_KEY!, undefined, { timeoutMs: 5_000, maxNetworkRetries: 0 })
+      : provider);
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
+  const background = createBackground(log);
+  const tickets = new TicketCodes(config.TICKET_SIGNING_KEY);
+  const outbox = new Outbox({ db, tickets, background, onParked: () => metrics.outboxParked.inc(), log });
   const simulator = new CrowdSimulator(
-    { db, redis, holds, room, payments: provider, idempotency, metrics, events, seatMap },
+    { db, redis, holds, room, payments: provider, idempotency, metrics, events, seatMap, outbox },
     log,
   );
   const stats = new StatsCache({ config, events, room, seatMap, simulator });
-  const background = createBackground(log);
   return {
     config,
     db,
@@ -103,8 +119,12 @@ export function createServices(
     stats,
     idempotency,
     payments: provider,
+    lookupPayments,
     simulator,
+    tickets,
+    outbox,
     background,
+    log,
   };
 }
 
@@ -200,6 +220,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
         securitySchemes: {
           accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           queueToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          orderToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
         },
       },
     },

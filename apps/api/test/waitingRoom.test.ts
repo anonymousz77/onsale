@@ -135,3 +135,28 @@ describe('ghosts and claim windows', () => {
     expect((status as { expiresAt: number }).expiresAt).toBe(now + 10 + 60_000);
   });
 });
+
+describe('ETA', () => {
+  it('stretches the estimate when the store is full and admission has slowed', async () => {
+    const r = new WaitingRoom(ctx.redis, { admitRatePerSec: 10, maxActive: 10, accessWindowSec: 600 });
+    const t0 = Date.now();
+    for (let i = 0; i < 40; i++) await r.join(ctx.eventId, `session_eta_${String(i).padStart(5, '0')}`, t0 + i);
+    expect(await r.admit(ctx.eventId, t0 + 100)).toHaveLength(10); // the store is now full
+    for (let tick = 1; tick <= 5; tick++) await r.admit(ctx.eventId, t0 + 100 + tick * 1000); // nobody leaves
+
+    const last = await r.status(ctx.eventId, 'session_eta_00039', t0 + 6000);
+    expect(last).toMatchObject({ state: 'waiting', position: 30 });
+    // At the configured 10/s this would say 3 s; nobody is getting in, so it must say far more.
+    expect((last as { etaSeconds: number }).etaSeconds).toBeGreaterThan(30);
+  });
+
+  it('keeps the configured rate while the queue drains faster than people arrive', async () => {
+    const r = new WaitingRoom(ctx.redis, { admitRatePerSec: 10, maxActive: 1000, accessWindowSec: 600 });
+    const t0 = Date.now();
+    for (let i = 0; i < 3; i++) await r.join(ctx.eventId, `session_few_${String(i).padStart(5, '0')}`, t0 + i);
+    await r.admit(ctx.eventId, t0 + 100); // admits all 3 and empties the queue: not a capacity signal
+    await r.join(ctx.eventId, 'session_late_00000', t0 + 200);
+    await r.join(ctx.eventId, 'session_late_00001', t0 + 201);
+    expect(await r.status(ctx.eventId, 'session_late_00001', t0 + 300)).toMatchObject({ position: 2, etaSeconds: 1 });
+  });
+});

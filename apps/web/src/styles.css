@@ -703,6 +703,28 @@ a {
   border-radius: 2px;
 }
 
+/* Tickets on the order page: one stub per seat, its QR code on the paper half. */
+.ticket-list {
+  display: grid;
+  gap: 20px;
+  width: min(560px, 100%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ticket-list .ticket-bottom {
+  display: grid;
+  justify-items: center;
+}
+
+.ticket-qr {
+  width: 220px;
+  height: 220px;
+  max-width: 100%;
+  image-rendering: pixelated;
+}
+
 /* ---------- ops ---------- */
 
 .ops-head {

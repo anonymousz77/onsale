@@ -13,6 +13,10 @@ import { setBounded } from '../lib/bounded.js';
 import { admitIfDue } from '../queue/admission.js';
 import { claimSimulatorRun } from '../sim/simulatorGate.js';
 import { runMaintenance } from '../maintenance.js';
+import { handleStripeEvent } from '../payments/webhooks.js';
+import { lookupOrder } from '../orders/lookup.js';
+import { verifyTicket } from '../tickets/verify.js';
+import Stripe from 'stripe';
 
 /** A simulator run stops after this long, well inside a 300 s Vercel function. */
 const SIMULATOR_RUN_LIMIT_MS = 120_000;
@@ -34,6 +38,33 @@ const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.stri
 export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   const app = fastify.withTypeProvider<ZodTypeProvider>();
   const guard = requireAccess(s);
+
+  // ---- Stripe webhooks (docs/design/payments.md, section 5) -------------------
+
+  const webhookSecret = s.config.STRIPE_WEBHOOK_SECRET;
+  if (s.config.PAYMENT_PROVIDER === 'stripe' && webhookSecret) {
+    await fastify.register(async (scope) => {
+      // The signature covers the exact bytes Stripe sent, so this route keeps the raw body.
+      scope.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+      scope.post(
+        '/webhooks/stripe',
+        // Stripe's addresses aren't ours to rate limit; the signature is this route's protection.
+        { schema: { hide: true }, config: { rateLimit: false } },
+        async (req) => {
+          const signature = req.headers['stripe-signature'];
+          let event: Stripe.Event;
+          try {
+            if (typeof signature !== 'string' || !Buffer.isBuffer(req.body)) throw new Error('missing signature or body');
+            event = Stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
+          } catch {
+            throw new AppError(400, 'invalid_signature', 'The webhook signature could not be verified.');
+          }
+          const outcome = await handleStripeEvent({ ...s, log: req.log }, event);
+          return { received: true, outcome };
+        },
+      );
+    });
+  }
 
   // Liveness: the process is up and serving. Never touches a dependency, so a slow
   // database can't get a healthy process restarted.
@@ -301,8 +332,51 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
         seatIds: req.body.seatIds,
         paymentMethod: req.body.paymentMethod,
       });
-      return reply.status(result.statusCode).send(result.body);
+      // Replays come through here too, so every answer about an order carries a fresh token,
+      // and no token is ever stored with the idempotency record.
+      const body = result.body as { orderId?: string };
+      const withToken =
+        typeof body.orderId === 'string' ? { ...body, orderToken: await s.tokens.issueOrder(body.orderId) } : body;
+      return reply.status(result.statusCode).send(withToken);
     },
+  );
+
+  // ---- Orders -------------------------------------------------------------
+
+  app.get(
+    '/orders/:orderId',
+    {
+      schema: {
+        tags: ['checkout'],
+        summary: 'An order and its tickets. Authorize with the orderToken checkout returned.',
+        security: [{ orderToken: [] }],
+        params: z.object({ orderId: z.uuid() }),
+      },
+    },
+    async (req, reply) => {
+      const token = bearer(req.headers.authorization);
+      if (!token) throw new AppError(401, 'invalid_order_token', 'This order link is invalid or has expired.');
+      const tokenOrder = await s.tokens.verifyOrder(token);
+      if (tokenOrder !== req.params.orderId) throw new AppError(403, 'forbidden', 'This token is for a different order.');
+      reply.header('cache-control', 'no-store');
+      return lookupOrder({ ...s, payments: s.lookupPayments }, req.params.orderId);
+    },
+  );
+
+  // ---- Entry check -------------------------------------------------------
+
+  app.post(
+    '/tickets/verify',
+    {
+      // Open in this demo; a real venue would authenticate its scanner devices.
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['tickets'],
+        summary: 'Check a ticket at the door: valid once, then "already used".',
+        body: z.object({ code: z.string().min(10).max(1000), eventId: z.uuid() }),
+      },
+    },
+    async (req) => verifyTicket(s, req.body.code, req.body.eventId),
   );
 
   // ---- Ops & demo ---------------------------------------------------------

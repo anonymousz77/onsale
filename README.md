@@ -61,7 +61,7 @@ flowchart LR
     B -->|hold seats| H
     B -->|pay| C[Checkout]
     C -->|1 claim key| I[(Idempotency keys)]
-    C -->|2 insert order + seats| P[(Postgres<br/>UNIQUE event_id, seat_id)]
+    C -->|2 insert order + seats| P[(Postgres<br/>UNIQUE seat_id)]
     C -->|3 charge, keyed by order| PSP[Payment provider]
     R[Reconciler] -->|settle pending orders| PSP
     C -->|4 mark sold| S
@@ -86,7 +86,7 @@ the scripts stay valid on Redis Cluster.
 
 1. Claim the `Idempotency-Key`. A retry with the same key replays the stored response.
 2. Verify the holds and extend them so they can't expire mid-payment.
-3. Insert the order and its seats. `UNIQUE (event_id, seat_id)` is the last line of
+3. Insert the order and its seats. `UNIQUE (seat_id)` is the last line of
    defence: even if Redis were wrong, Postgres rejects a second sale.
 4. Charge, using the order id as the provider's idempotency key.
 5. Mark the order paid (seats become sold) or failed (the buyer keeps their hold and
@@ -223,6 +223,22 @@ Work on top of the original project, newest last. Each item is its own commit wi
 - **Deployed on Vercel**, with Postgres on Neon and Redis on Upstash, all on free plans. A test boots the
   compiled app the way Vercel's runtime loads it (one Fastify entry file, no `require()` of
   ES modules, `listen()` not awaited), after each of those broke the first deploy.
+- **Payments done properly** ([design](docs/design/payments.md)): checkout authorizes the
+  card first and captures only after the seats are recorded, so a buyer is never charged
+  for seats they didn't get. Stripe webhooks are signature-checked and deduplicated, and
+  settle orders that a dropped connection left pending.
+- **Tickets that can't be lost or forged** ([ADR 7](docs/adr/0007-postgres-outbox-for-tickets.md)):
+  a paid order writes an outbox row in the same transaction, and a worker turns it into
+  Ed25519-signed ticket codes, retrying with backoff and parking what keeps failing.
+- **An order page that survives a refresh:** checkout returns a signed order token, kept
+  in the browser; `/orders/:id` reads the order from the server, settles a stuck payment
+  on the spot, and shows one QR code per ticket.
+- **Door check:** `POST /tickets/verify` admits a genuine ticket for tonight's event
+  once, then answers "already used" with the time of the first scan.
+- **Smaller fixes:** Lua scripts are sent by hash (EVALSHA); the seat map stops asking
+  Redis about the sold set on every read; the queue estimate follows the rate people are
+  actually let in once the store is full; checkout extends the cart with its holds; a
+  crashed screen shows an error page instead of a blank one.
 
 ## Stack
 
