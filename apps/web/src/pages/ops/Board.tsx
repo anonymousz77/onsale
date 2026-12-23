@@ -25,15 +25,28 @@ function Trend({ name, values, latest }: { name: string; values: number[]; lates
 function Row({ metric, history }: { metric: Metric; history: Stats[] }) {
   const text = valueText(metric.key, value(metric.key, history));
   return (
+    // A list group holds only its term and value, so the flag rides in the term and the trend in the value; both are
+    // laid out with display: contents, keeping the row's four grid columns.
     <div className="op-row">
-      <span className="hoist op-hoist">
-        <Flag code={metric.flag} />
-      </span>
-      <dt>{metric.name}</dt>
-      <dd className="num" aria-label={text === '—' ? 'Measuring' : undefined}>
-        {text}
+      <dt>
+        <span className="hoist op-hoist">
+          <Flag code={metric.flag} />
+        </span>
+        <span className="op-name">{metric.name}</span>
+      </dt>
+      <dd>
+        <span className="num op-num">
+          {text === '—' ? (
+            <>
+              <span aria-hidden>—</span>
+              <span className="sr-only">Measuring</span>
+            </>
+          ) : (
+            text
+          )}
+        </span>
+        <Trend name={metric.name} values={series(metric.key, history)} latest={text} />
       </dd>
-      <Trend name={metric.name} values={series(metric.key, history)} latest={text} />
     </div>
   );
 }

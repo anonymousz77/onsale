@@ -1,73 +1,73 @@
 /* The line: the whole screen is the Q flag. Everything printed on it is ink on yellow, with the house lights up or down. */
-.ln {
+.qu {
   --text: var(--ink); --text-2: var(--ink-2); --edge: var(--ink); --focus: var(--ink);
   position: relative; display: grid; min-height: calc(100dvh - var(--head)); padding: 24px 40px 40px; color: var(--ink);
   grid-template-columns: auto minmax(0, 1fr) minmax(0, 320px); grid-template-rows: 1fr auto auto;
   grid-template-areas: '. . .' 'num say more' 'num say side'; column-gap: 48px; align-items: end;
 }
-.ln[data-phase='joining'] { grid-template-areas: '. . .' 'num num more' 'say say side'; }
-.ln[data-phase='admitted'] { grid-template-columns: 1fr; grid-template-rows: 1fr auto; grid-template-areas: '.' 'num'; }
+.qu[data-phase='joining'] { grid-template-areas: '. . .' 'num num more' 'say say side'; }
+.qu[data-phase='admitted'] { grid-template-columns: 1fr; grid-template-rows: 1fr auto; grid-template-areas: '.' 'num'; }
 
-.ln-place { grid-area: num; margin: 0 0 -6px -10px; font: 400 20rem/0.78 var(--display); letter-spacing: -0.03em; white-space: nowrap; }
-.ln-finding { grid-area: num; font-size: 4rem; max-width: 14ch; }
-.ln-turn { grid-area: num; transition: opacity var(--quick); }
+.qu-place { grid-area: num; margin: 0 0 -6px -10px; font: 400 20rem/0.78 var(--display); letter-spacing: -0.03em; white-space: nowrap; }
+.qu-finding { grid-area: num; font-size: 4rem; max-width: 14ch; }
+.qu-turn { grid-area: num; transition: opacity var(--quick); }
 /* The words leave with the cloth: it falls empty, the way the curtain does. */
-.ln[data-dropping] .ln-turn { opacity: 0; }
-.ln-turn h1 { font-size: var(--d-xl); outline: 0; }
-.ln-pre { margin-bottom: 10px; font: 700 var(--t-xl)/1.3 var(--body); }
+.qu[data-dropping] .qu-turn { opacity: 0; }
+.qu-turn h1 { font-size: var(--d-xl); outline: 0; }
+.qu-pre { margin-bottom: 10px; font: 700 var(--t-xl)/1.3 var(--body); }
 
-.ln-say { grid-area: say; }
-.ln-say h1 { font-size: 4rem; }
-.ln-facts { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 22px 0 0; padding: 0; list-style: none; font-size: var(--t-lg); line-height: 1.35; }
-.ln-facts b { display: block; font-size: 1.375rem; font-weight: 700; line-height: 1.3; }
-.ln-facts span { display: block; }
-.ln-bone { width: 160px; height: 29px; }
-.ln-lost { margin-top: 22px; max-width: 40ch; font: 700 var(--t-xl)/1.4 var(--body); }
-.ln-ring { margin-top: 14px; }
+.qu-say { grid-area: say; }
+.qu-say h1 { font-size: 4rem; }
+.qu-facts { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 22px 0 0; padding: 0; list-style: none; font-size: var(--t-lg); line-height: 1.35; }
+.qu-facts b { display: block; font-size: 1.375rem; font-weight: 700; line-height: 1.3; }
+.qu-facts span { display: block; }
+.qu-bone { width: 160px; height: 29px; }
+.qu-lost { margin-top: 22px; max-width: 40ch; font: 700 var(--t-xl)/1.4 var(--body); }
+.qu-ring { margin-top: 14px; }
 
-.ln-more { grid-area: more; padding-bottom: 20px; }
-.ln-note { max-width: 58ch; }
-.ln-fold { margin-top: 4px; }
-.ln-fold summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 700; cursor: pointer; list-style: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
-.ln-fold summary::-webkit-details-marker { display: none; }
-.ln-fold summary .icon { width: 20px; height: 20px; transition: rotate var(--move) var(--out); }
-.ln-fold[open] summary .icon { rotate: 180deg; }
-.ln-fold p { max-width: 58ch; padding-bottom: 6px; }
-.ln-demo { margin-top: 4px; color: var(--ink-2); }
+.qu-more { grid-area: more; padding-bottom: 20px; }
+.qu-note { max-width: 58ch; }
+.qu-fold { margin-top: 4px; }
+.qu-fold summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 700; cursor: pointer; list-style: none; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.qu-fold summary::-webkit-details-marker { display: none; }
+.qu-fold summary .icon { width: 20px; height: 20px; transition: rotate var(--move) var(--out); }
+.qu-fold[open] summary .icon { rotate: 180deg; }
+.qu-fold p { max-width: 58ch; padding-bottom: 6px; }
+.qu-demo { margin-top: 4px; color: var(--ink-2); }
 
-.ln-side { grid-area: side; justify-self: end; }
+.qu-side { grid-area: side; justify-self: end; }
 /* On the yellow cloth a yellow fill would vanish: the hold fills with white, by day and by night. */
-.ln .hold:not([data-tone='danger']) .hold-fill { background: var(--white); }
-.ln .sq-track[data-unchecked] { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.qu .hold:not([data-tone='danger']) .hold-fill { background: var(--white); }
+.qu .sq-track[data-unchecked] { box-shadow: inset 0 0 0 2.5px var(--ink); }
 
 /* Without 3D the flat cloth is a fixed layer: everything printed on it stands above it. */
-.ln > :is(.ln-place, .ln-finding, .ln-turn, .ln-say, .ln-more, .ln-side) { position: relative; z-index: 1; }
+.qu > :is(.qu-place, .qu-finding, .qu-turn, .qu-say, .qu-more, .qu-side) { position: relative; z-index: 1; }
 
-.ln-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; }
+.qu-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; }
 
 @media (max-width: 900px) and (min-width: 601px) {
-  .ln { column-gap: 28px; grid-template-columns: auto minmax(0, 1fr) minmax(0, 260px); }
-  .ln-say h1 { font-size: 3rem; }
+  .qu { column-gap: 28px; grid-template-columns: auto minmax(0, 1fr) minmax(0, 260px); }
+  .qu-say h1 { font-size: 3rem; }
 }
 
 /* Phones: the place, the facts and the hold fill the first screen; the sentence and the fold sit just below it. */
 @media (max-width: 600px) {
-  .ln, .ln[data-phase] { display: flex; flex-direction: column; align-items: stretch; padding: 16px 18px calc(22px + env(safe-area-inset-bottom)); min-height: calc(100dvh - var(--head) + var(--more, 0px)); }
-  .ln > :is(.ln-place, .ln-finding, .ln-turn) { margin-top: auto; }
-  .ln-place { margin: auto 0 0 -6px; }
-  .ln-finding { font-size: 2.5rem; }
-  .ln-turn h1 { font-size: 3.25rem; }
-  .ln-say h1 { font-size: 2.5rem; margin-top: 26px; }
-  .ln-finding + .ln-say h1 { margin-top: 0; }
-  .ln-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; font-size: var(--t-md); }
-  .ln-facts b { font-size: var(--t-lg); }
-  .ln-bone { width: 100%; }
-  .ln-lost { font-size: var(--t-lg); margin-top: 14px; }
-  .ln-ring { margin-top: 12px; }
-  .ln-side { margin-top: 16px; justify-self: auto; }
-  .ln-side .hold { width: 100%; min-height: 52px; }
-  .ln-more { padding: 28px 0 0; }
-  .ln-note { margin-top: 0; }
+  .qu, .qu[data-phase] { display: flex; flex-direction: column; align-items: stretch; padding: 16px 18px calc(22px + env(safe-area-inset-bottom)); min-height: calc(100dvh - var(--head) + var(--more, 0px)); }
+  .qu > :is(.qu-place, .qu-finding, .qu-turn) { margin-top: auto; }
+  .qu-place { margin: auto 0 0 -6px; }
+  .qu-finding { font-size: 2.5rem; }
+  .qu-turn h1 { font-size: 3.25rem; }
+  .qu-say h1 { font-size: 2.5rem; margin-top: 26px; }
+  .qu-finding + .qu-say h1 { margin-top: 0; }
+  .qu-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; font-size: var(--t-md); }
+  .qu-facts b { font-size: var(--t-lg); }
+  .qu-bone { width: 100%; }
+  .qu-lost { font-size: var(--t-lg); margin-top: 14px; }
+  .qu-ring { margin-top: 12px; }
+  .qu-side { margin-top: 16px; justify-self: auto; }
+  .qu-side .hold { width: 100%; min-height: 52px; }
+  .qu-more { padding: 28px 0 0; }
+  .qu-note { margin-top: 0; }
 }
 
-@media (prefers-reduced-motion: reduce) { .ln-fold summary .icon { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .qu-fold summary .icon { transition: none; } }
