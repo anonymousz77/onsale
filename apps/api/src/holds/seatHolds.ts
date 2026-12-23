@@ -87,6 +87,12 @@ export type HoldResult =
 
 export type SeatState = 'available' | 'held' | 'mine' | 'sold';
 
+/**
+ * Lifetime of an event's sold set and its loaded flag. When they lapse the next request
+ * reloads them from Postgres, so keys for deleted or finished events don't live forever.
+ */
+export const SOLD_TTL_SEC = 6 * 60 * 60;
+
 export class SeatHolds {
   constructor(
     private readonly redis: Redis,
@@ -171,11 +177,18 @@ export class SeatHolds {
     return out;
   }
 
-  /** Rebuild the sold set from the system of record (cold start, Redis flush, or failover). */
-  async loadSold(eventId: string, soldSeatIds: string[]): Promise<void> {
-    const pipeline = this.redis.multi().del(keys.sold(eventId));
+  /**
+   * Load the sold set from the system of record (cold start, Redis flush, failover, or the
+   * periodic refresh when the loaded flag expires). A refresh only adds seats: a sale that
+   * lands between the Postgres read and this write must not be dropped. `replace` (used by
+   * a reset) clears the set first.
+   */
+  async loadSold(eventId: string, soldSeatIds: string[], opts: { replace?: boolean } = {}): Promise<void> {
+    const pipeline = this.redis.multi();
+    if (opts.replace) pipeline.del(keys.sold(eventId));
     if (soldSeatIds.length) pipeline.sadd(keys.sold(eventId), ...soldSeatIds);
-    await pipeline.set(keys.soldLoaded(eventId), '1').exec();
+    pipeline.expire(keys.sold(eventId), SOLD_TTL_SEC);
+    await pipeline.set(keys.soldLoaded(eventId), '1', 'EX', SOLD_TTL_SEC).exec();
   }
 
   async isSoldLoaded(eventId: string): Promise<boolean> {

@@ -1,15 +1,34 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { requireAccess, type Services } from '../app.js';
+import { requireAccess, type Services } from '../buildApp.js';
 import { AppError } from '../lib/errors.js';
 import { WaitingRoom } from '../queue/waitingRoom.js';
 import { allInPrice } from '../checkout/pricing.js';
 import { checkout } from '../checkout/checkout.js';
 import { resetEvent } from '../events/reset.js';
-import { maybeAutoReset } from '../events/autoReset.js';
+import { MAX_CACHED_EVENTS } from '../events/eventsRepo.js';
+import { setBounded } from '../lib/bounded.js';
+import { admitIfDue } from '../queue/admission.js';
+import { claimSimulatorRun } from '../sim/simulatorGate.js';
+import { runMaintenance } from '../maintenance.js';
+
+/** A simulator run stops after this long, well inside a 300 s Vercel function. */
+const SIMULATOR_RUN_LIMIT_MS = 120_000;
 
 const EventParams = z.object({ eventId: z.uuid() });
+
+const bearer = (header: string | undefined) => (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+
+/** Constant-time comparison, so response timing can't reveal how much of a secret matched. */
+function bearerMatches(header: string | undefined, secret: string): boolean {
+  const given = createHash('sha256')
+    .update(bearer(header) ?? '')
+    .digest();
+  const expected = createHash('sha256').update(secret).digest();
+  return timingSafeEqual(given, expected);
+}
 const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }).passthrough() });
 
 export async function registerRoutes(fastify: FastifyInstance, s: Services) {
@@ -31,7 +50,22 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get('/readyz', { schema: { hide: true } }, readiness);
   app.get('/health', { schema: { hide: true } }, readiness);
 
-  app.get('/metrics', { schema: { hide: true }, config: { rateLimit: false } }, async (_req, reply) => {
+  // Called by the scheduled GitHub Action, so maintenance still runs when nobody visits.
+  app.post(
+    '/internal/maintenance',
+    { schema: { hide: true }, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      if (!s.config.MAINTENANCE_TOKEN || !bearerMatches(req.headers.authorization, s.config.MAINTENANCE_TOKEN)) {
+        throw new AppError(401, 'maintenance_token_required', 'A valid maintenance token is required.');
+      }
+      return runMaintenance(s);
+    },
+  );
+
+  app.get('/metrics', { schema: { hide: true }, config: { rateLimit: false } }, async (req, reply) => {
+    if (s.config.METRICS_TOKEN && !bearerMatches(req.headers.authorization, s.config.METRICS_TOKEN)) {
+      throw new AppError(401, 'metrics_token_required', 'A valid metrics token is required.');
+    }
     reply.header('content-type', s.metrics.registry.contentType);
     return s.metrics.registry.metrics();
   });
@@ -45,10 +79,9 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
         params: z.object({ eventId: z.string().min(1).max(80) }),
       },
     },
-    async (req) => {
+    async (req, reply) => {
       const event = await s.events.get(req.params.eventId);
-      // Every visit loads the event first: a sold-out demo left idle is put back on sale here.
-      await maybeAutoReset(s, event.id).catch((err) => req.log.error({ err }, 'auto-reset failed'));
+      reply.header('cache-control', 'public, s-maxage=30');
       return event;
     },
   );
@@ -78,7 +111,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
             priceCents: allInPrice(seat.priceCents),
           })),
         });
-        catalogCache.set(eventId, body);
+        setBounded(catalogCache, eventId, body, MAX_CACHED_EVENTS);
       }
       reply.header('cache-control', 'public, max-age=300').type('application/json');
       return body;
@@ -96,19 +129,13 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
           'Polled by every shopper, so it is built from a 250ms shared snapshot and is ~1 byte per seat. ' +
           'Staleness is safe: holds are validated atomically.',
         params: EventParams,
-        querystring: z.object({ session: z.string().max(64).optional() }),
       },
     },
     async (req) => {
-      const { eventId } = req.params;
-      const [snap, cart] = await Promise.all([
-        s.seatMap.snapshot(eventId),
-        req.query.session ? s.holds.cart(eventId, req.query.session) : Promise.resolve({ seatIds: [], expiresAt: null }),
-      ]);
+      const snap = await s.seatMap.snapshot(req.params.eventId);
+      // The same for everyone. A buyer's own seats come from GET /cart with their access pass.
       return {
         states: snap.code,
-        mine: cart.seatIds,
-        holdExpiresAt: cart.expiresAt,
         available: snap.available,
         sold: snap.sold,
         generatedAt: snap.at,
@@ -121,36 +148,50 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.post(
     '/events/:eventId/queue',
     {
-      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['queue'],
-        summary: 'Join (or rejoin) the waiting room. Idempotent per session.',
+        summary:
+          'Join the waiting room. Returns a signed queue token for polling. Send an earlier queue token ' +
+          'as a Bearer token to rejoin and keep your place.',
         params: EventParams,
-        body: z.object({ sessionId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional() }).default({}),
+        body: z.object({}).passthrough().default({}),
       },
     },
     async (req) => {
       const { eventId } = req.params;
       await s.events.get(eventId); // 404 for unknown events
-      const sessionId = req.body.sessionId ?? WaitingRoom.newSessionId();
+      // The server always picks the session id. Rejoining reuses the one inside a valid token for this event.
+      const earlier = bearer(req.headers.authorization);
+      const prior = earlier ? await s.tokens.verifyQueue(earlier).catch(() => null) : null;
+      const sessionId = prior && prior.eventId === eventId ? prior.session : WaitingRoom.newSessionId();
       const result = await s.room.join(eventId, sessionId);
       if (result === 'joined') s.metrics.queueJoins.inc();
-      return { sessionId, ...(await s.room.status(eventId, sessionId)) };
+      await admitIfDue(s, eventId);
+      const queueToken = await s.tokens.issueQueue({ session: sessionId, eventId });
+      return { queueToken, ...(await s.room.status(eventId, sessionId)) };
     },
   );
 
   app.get(
-    '/events/:eventId/queue/:sessionId',
+    '/events/:eventId/queue/status',
     {
-      config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 120, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['queue'],
-        summary: 'Poll queue position. Returns an access pass once admitted.',
-        params: EventParams.extend({ sessionId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/) }),
+        summary: 'Poll queue position with the queue token as a Bearer token. Returns an access pass once admitted.',
+        security: [{ queueToken: [] }],
+        params: EventParams,
       },
     },
     async (req) => {
-      const { eventId, sessionId } = req.params;
+      const { eventId } = req.params;
+      const token = bearer(req.headers.authorization);
+      if (!token) throw new AppError(401, 'queue_token_required', 'Join the queue first.');
+      const claims = await s.tokens.verifyQueue(token);
+      if (claims.eventId !== eventId) throw new AppError(403, 'wrong_event', 'This queue token is for a different event.');
+      const sessionId = claims.session;
+      await admitIfDue(s, eventId);
       const status = await s.room.status(eventId, sessionId);
       if (status.state !== 'admitted') {
         // Tell waiting buyers the truth as soon as every seat is sold, rather than letting them wait for nothing.
@@ -239,7 +280,7 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
     '/events/:eventId/checkout',
     {
       preHandler: guard,
-      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' }, triggersMaintenance: true },
       schema: {
         tags: ['checkout'],
         summary: 'Pay for held seats. Requires an Idempotency-Key header; retries are safe.',
@@ -269,22 +310,10 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get(
     '/events/:eventId/stats',
     { schema: { tags: ['ops'], summary: 'Live onsale telemetry for the ops dashboard', params: EventParams } },
-    async (req) => {
-      const { eventId } = req.params;
-      const { seats } = await s.events.seats(eventId);
-      const [queue, sales, snap] = await Promise.all([
-        s.room.snapshot(eventId),
-        s.events.salesSummary(eventId),
-        s.seatMap.snapshot(eventId),
-      ]);
-      let held = 0;
-      for (const st of snap.states.values()) if (st === 'held') held++;
-      return {
-        queue,
-        sales: { ...sales, capacity: seats.length, held },
-        simulator: { activeBots: s.simulator.activeBots, enabled: s.config.ENABLE_SIMULATOR },
-        generatedAt: Date.now(),
-      };
+    async (req, reply) => {
+      const stats = await s.stats.get(req.params.eventId);
+      reply.header('cache-control', 'public, s-maxage=1, stale-while-revalidate=2');
+      return stats;
     },
   );
 
@@ -300,10 +329,20 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       },
     },
     async (req) => {
-      if (!s.config.ENABLE_SIMULATOR) throw new AppError(403, 'simulator_disabled', 'The simulator is disabled here.');
-      await s.events.get(req.params.eventId);
-      const spawned = await s.simulator.spawn(req.params.eventId, req.body.bots);
+      const { eventId } = req.params;
+      if (!s.config.DEMO_MODE) throw new AppError(403, 'simulator_disabled', 'The simulator is only available in the demo.');
+      await s.events.get(eventId);
+      // Checked before claiming a run, so a click on a sold-out onsale doesn't use up the budget.
+      if (await s.simulator.isSoldOut(eventId)) {
+        throw new AppError(409, 'sold_out', 'This onsale is sold out. Reset it to release a new crowd.');
+      }
+      await claimSimulatorRun(s.redis, s.config);
+      if (await s.simulator.isRunning(eventId))
+        throw new AppError(409, 'simulator_running', 'A crowd is already on its way. Watch it sell out first.');
+      const spawned = await s.simulator.spawn(eventId, Math.min(req.body.bots, s.config.SIMULATOR_MAX_BOTS));
       if (spawned === 0) throw new AppError(409, 'sold_out', 'This onsale is sold out. Reset it to release a new crowd.');
+      // The bots run after the response; on Vercel waitUntil keeps the function alive for them.
+      s.background(s.simulator.drain(eventId, SIMULATOR_RUN_LIMIT_MS));
       return { spawned };
     },
   );
@@ -314,14 +353,15 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
       schema: {
         tags: ['ops'],
-        summary: 'Reset the demo onsale. Admin token required unless the event is ≥ 90% sold.',
+        summary: 'Reset the onsale. Admin token required, except in the demo once the event is ≥ 90% sold.',
         params: EventParams,
       },
     },
     async (req) => {
       const { eventId } = req.params;
-      const isAdmin = !!s.config.ADMIN_TOKEN && req.headers.authorization === `Bearer ${s.config.ADMIN_TOKEN}`;
+      const isAdmin = !!s.config.ADMIN_TOKEN && bearerMatches(req.headers.authorization, s.config.ADMIN_TOKEN);
       if (!isAdmin) {
+        if (!s.config.DEMO_MODE) throw new AppError(403, 'reset_not_allowed', 'Resetting needs an admin token.');
         const { seats } = await s.events.seats(eventId);
         const { ticketsSold } = await s.events.salesSummary(eventId);
         if (ticketsSold < seats.length * 0.9) {

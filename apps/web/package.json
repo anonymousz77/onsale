@@ -23,7 +23,7 @@
     "jsdom": "^29.1.1",
     "typescript": "^6",
     "typescript-eslint": "^8.71.1",
-    "vite": "^8.3.4",
+    "vite": "^8.4.4",
     "vitest": "^5.0.3"
   },
   "dependencies": {
@@ -32,6 +32,6 @@
     "@tanstack/react-query": "^5.104.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "react-router": "^8.4.0"
+    "react-router": "^8.5.5"
   }
 }

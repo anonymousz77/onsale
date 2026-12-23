@@ -86,12 +86,15 @@ export default function ({ eventId, catalog }) {
     tags: { op: 'queue_join', expected: 'no' },
   });
   check(join, { 'joined queue': (r) => r.status === 200 });
-  const sessionId = join.json('sessionId');
+  const queueAuth = { authorization: `Bearer ${join.json('queueToken')}` };
   const joinedAt = Date.now();
 
   let token = null;
   while (!token) {
-    const st = http.get(`${API}/events/${eventId}/queue/${sessionId}`, { tags: { op: 'queue_status', expected: 'no' } });
+    const st = http.get(`${API}/events/${eventId}/queue/status`, {
+      headers: queueAuth,
+      tags: { op: 'queue_status', expected: 'no' },
+    });
     const state = st.json('state');
     if (state === 'admitted') token = st.json('accessToken');
     else if (state === 'sold_out') {
@@ -105,7 +108,7 @@ export default function ({ eventId, catalog }) {
 
   const want = 1 + Math.floor(Math.random() * 4);
   for (let attempt = 0; attempt < 4; attempt++) {
-    const avail = http.get(`${API}/events/${eventId}/availability?session=${sessionId}`, {
+    const avail = http.get(`${API}/events/${eventId}/availability`, {
       tags: { op: 'availability', expected: 'no' },
     });
     const seats = pickAdjacent(catalog, avail.json('states'), want);

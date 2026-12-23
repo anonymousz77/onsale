@@ -4,7 +4,8 @@
  */
 export interface BuyerSession {
   eventId: string;
-  sessionId: string;
+  /** Signed by the server: proves this tab's place in line. */
+  queueToken: string;
   accessToken?: string;
   accessExpiresAt?: number;
 }
@@ -16,7 +17,8 @@ export function loadSession(eventId: string): BuyerSession | null {
     const raw = sessionStorage.getItem(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as BuyerSession;
-    return s.eventId === eventId ? s : null;
+    // Sessions saved before queue tokens existed have no token; treat them as absent.
+    return s.eventId === eventId && typeof s.queueToken === 'string' ? s : null;
   } catch {
     return null;
   }
@@ -32,5 +34,5 @@ export function saveSession(s: BuyerSession): void {
 
 export function clearAccess(eventId: string): void {
   const s = loadSession(eventId);
-  if (s) saveSession({ eventId: s.eventId, sessionId: s.sessionId });
+  if (s) saveSession({ eventId: s.eventId, queueToken: s.queueToken });
 }

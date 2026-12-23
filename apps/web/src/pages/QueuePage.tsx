@@ -26,7 +26,7 @@ export function QueuePage() {
 
     const poll = async () => {
       try {
-        const s = await api.queueStatus(event.id, session.sessionId);
+        const s = await api.queueStatus(event.id, session.queueToken);
         if (stop) return;
         setOffline(false);
         setStatus(s);

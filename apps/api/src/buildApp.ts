@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
@@ -20,6 +21,9 @@ import { AccessTokens, type AccessClaims } from './queue/accessToken.js';
 import { SeatHolds } from './holds/seatHolds.js';
 import { EventsRepo } from './events/eventsRepo.js';
 import { SeatMapCache } from './events/seatMapCache.js';
+import { StatsCache } from './events/statsCache.js';
+import { createBackground, type Background } from './lib/background.js';
+import { createMaintenanceTrigger } from './maintenance.js';
 import { IdempotencyStore } from './checkout/idempotency.js';
 import { MockPaymentProvider, StripePaymentProvider, type PaymentProvider } from './payments/provider.js';
 import { CrowdSimulator } from './sim/simulator.js';
@@ -35,23 +39,37 @@ export interface Services {
   holds: SeatHolds;
   events: EventsRepo;
   seatMap: SeatMapCache;
+  stats: StatsCache;
   idempotency: IdempotencyStore;
   payments: PaymentProvider;
   simulator: CrowdSimulator;
+  /** Run work after the response (waitUntil on Vercel). */
+  background: Background;
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     access?: AccessClaims;
   }
+  interface FastifyContextConfig {
+    /** Responses from this route may kick off background maintenance (at most every 30 s). */
+    triggersMaintenance?: boolean;
+  }
 }
 
-export function createServices(config: Config, db: Db, redis: Redis, log: CrowdSimulatorLog, payments?: PaymentProvider): Services {
+export function createServices(
+  config: Config,
+  db: Db,
+  redis: Redis,
+  log: CrowdSimulatorLog,
+  payments?: PaymentProvider,
+): Services {
   const metrics = createMetrics();
   const room = new WaitingRoom(redis, {
     admitRatePerSec: config.ADMIT_RATE_PER_SEC,
     maxActive: config.MAX_ACTIVE_SESSIONS,
     accessWindowSec: config.ACCESS_WINDOW_SEC,
+    onAdmitted: (_eventId, count) => metrics.queueAdmitted.inc(count),
   });
   const holds = new SeatHolds(redis, config.HOLD_TTL_SEC);
   const events = new EventsRepo(db, holds);
@@ -66,11 +84,42 @@ export function createServices(config: Config, db: Db, redis: Redis, log: CrowdS
         })
       : new MockPaymentProvider());
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
-  const simulator = new CrowdSimulator({ db, holds, room, payments: provider, idempotency, metrics, events, seatMap }, log);
-  return { config, db, redis, metrics, room, tokens, holds, events, seatMap, idempotency, payments: provider, simulator };
+  const simulator = new CrowdSimulator(
+    { db, redis, holds, room, payments: provider, idempotency, metrics, events, seatMap },
+    log,
+  );
+  const stats = new StatsCache({ config, events, room, seatMap, simulator });
+  const background = createBackground(log);
+  return {
+    config,
+    db,
+    redis,
+    metrics,
+    room,
+    tokens,
+    holds,
+    events,
+    seatMap,
+    stats,
+    idempotency,
+    payments: provider,
+    simulator,
+    background,
+  };
 }
 
 type CrowdSimulatorLog = { error: (o: object, msg: string) => void };
+
+/**
+ * The address to rate-limit on. On a platform that sets a trusted client-IP header
+ * (Vercel's x-real-ip), use it; otherwise Fastify's req.ip, which honours
+ * X-Forwarded-For only for the configured number of trusted proxies.
+ */
+export function clientIp(req: FastifyRequest, header?: string): string {
+  const value = header ? req.headers[header] : undefined;
+  const first = (Array.isArray(value) ? value[0] : value)?.split(',')[0]?.trim();
+  return first || req.ip;
+}
 
 export async function buildApp(services: Services): Promise<FastifyInstance> {
   const { config, metrics } = services;
@@ -83,13 +132,47 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
             redact: ['req.headers.authorization'],
             transport: config.NODE_ENV === 'development' ? { target: 'pino-pretty' } : undefined,
           },
-    trustProxy: true,
-    genReqId: (req) => (req.headers['x-request-id'] as string) ?? crypto.randomUUID(),
+    // Off by default: trusting X-Forwarded-For from anyone lets a client choose its own IP
+    // (and so its own rate-limit bucket). TRUST_PROXY names the proxies to trust.
+    trustProxy: config.TRUST_PROXY ?? false,
+    // Accept a caller's request id only if it is short and plain, so it can't flood or forge log lines.
+    genReqId: (req) => {
+      const given = req.headers['x-request-id'];
+      return typeof given === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(given) ? given : crypto.randomUUID();
+    },
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  // Behind a proxy with nothing trusted, every visitor has the proxy's address and shares
+  // one rate-limit bucket. Say so once, rather than silently throttling the whole audience.
+  if (!config.TRUST_PROXY && !config.CLIENT_IP_HEADER) {
+    let warned = false;
+    app.addHook('onRequest', async (req) => {
+      if (warned || !req.headers['x-forwarded-for']) return;
+      warned = true;
+      app.log.warn(
+        'Requests carry X-Forwarded-For but no proxy is trusted, so every client shares the rate limit of the proxy address. ' +
+          'Set TRUST_PROXY to your proxy addresses, or CLIENT_IP_HEADER to the header your platform sets.',
+      );
+    });
+  }
+
+  // Serverless has no timer: busy routes start maintenance alongside their response instead.
+  // onSend, not onResponse: waitUntil must be called while the request is still in flight,
+  // or Vercel may suspend the function before the work finishes. The work itself runs in
+  // the background, so the response isn't delayed.
+  const triggerMaintenance = createMaintenanceTrigger(services);
+  app.addHook('onSend', async (req, _reply, payload) => {
+    if (req.routeOptions.config?.triggersMaintenance) triggerMaintenance();
+    return payload;
+  });
+
+  await app.register(helmet, {
+    // The API is called cross-origin by the web app; responses must stay readable there.
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  });
   await app.register(cors, {
     origin: config.CORS_ORIGIN.split(',').map((s) => s.trim()),
     // @fastify/cors only allows GET, HEAD and POST by default; the cart uses PUT and DELETE.
@@ -99,8 +182,9 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
   if (config.RATE_LIMIT_ENABLED)
     await app.register(rateLimit, {
       global: true,
-      max: 300,
+      max: config.RATE_LIMIT_PER_MIN,
       timeWindow: '1 minute',
+      keyGenerator: (req) => clientIp(req, config.CLIENT_IP_HEADER),
       redis: config.NODE_ENV === 'test' || config.RATE_LIMIT_STORE === 'memory' ? undefined : services.redis,
       nameSpace: 'rl:',
       skipOnError: true, // fail open: a Redis blip must not take the storefront down
@@ -112,11 +196,23 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
         description: 'High-concurrency ticket onsale engine: waiting room, atomic seat holds, idempotent checkout.',
         version: '1.0.0',
       },
-      components: { securitySchemes: { accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
+      components: {
+        securitySchemes: {
+          accessPass: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          queueToken: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        },
+      },
     },
     transform: jsonSchemaTransform,
   });
-  await app.register(swaggerUi, { routePrefix: '/docs' });
+  // staticCSP: the docs page sets a CSP that allows its own bundled assets. Swagger UI's
+  // bundle also sets inline styles, so styles (never scripts) may be inline on /docs only.
+  await app.register(swaggerUi, {
+    routePrefix: '/docs',
+    staticCSP: true,
+    transformStaticCSP: (header) =>
+      header.replace(/style-src ([^;]*)/, (m, v: string) => (v.includes("'unsafe-inline'") ? m : `${m} 'unsafe-inline'`)),
+  });
 
   app.addHook('onResponse', async (req, reply) => {
     metrics.httpDuration

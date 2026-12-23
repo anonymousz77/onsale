@@ -11,3 +11,12 @@ load/results/*.json
 # Build caches and local Redis snapshots
 *.tsbuildinfo
 dump.rdb
+
+# Vercel CLI project links
+.vercel
+
+.vercel
+.env*
+
+# Temporary compiled output from the Vercel entry test
+apps/api/.entry-check-*/

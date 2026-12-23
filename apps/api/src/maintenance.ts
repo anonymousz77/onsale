@@ -1,7 +1,8 @@
-import type { Services } from './app.js';
+import type { Services } from './buildApp.js';
 import { reconcilePending, STALE_AFTER_SEC } from './checkout/reconciler.js';
 import { withRedisLock } from './lib/lock.js';
 import { keys } from './lib/redis.js';
+import { maybeAutoReset } from './events/autoReset.js';
 
 /** The lock lapses on its own if a run dies, so a crashed instance never blocks the others. */
 const LOCK_TTL_MS = 60_000;
@@ -13,19 +14,22 @@ export interface MaintenanceResult {
   ran: boolean;
   reconciled?: { paid: number; failed: number; unresolved: number };
   purgedKeys?: number;
+  /** Demo events put back on sale in this run. */
+  autoReset?: string[];
 }
 
 /**
  * Background housekeeping, safe to call from anywhere, any number of times:
  *  - settle orders stuck in 'pending' (only when a cheap check finds some), and
- *  - purge expired idempotency keys (at most hourly).
+ *  - purge expired idempotency keys (at most hourly), and
+ *  - in the public demo, put an onsale that has been sold out for a while back on sale.
  *
  * Driven by whether there is work, never by whether there is traffic: on a quiet
  * site a charged order must still be settled. One run at a time across all
  * instances, through a Redis lock that only its owner releases.
  */
 export async function runMaintenance(
-  s: Pick<Services, 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics'>,
+  s: Pick<Services, 'config' | 'db' | 'redis' | 'holds' | 'room' | 'payments' | 'idempotency' | 'metrics' | 'events' | 'simulator'>,
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<MaintenanceResult> {
   const outcome = await withRedisLock(s.redis, keys.maintenanceLock(), LOCK_TTL_MS, async () => {
@@ -40,9 +44,41 @@ export async function runMaintenance(
     if (!signal?.aborted && (await s.redis.set(keys.purgeGate(), '1', 'PX', PURGE_EVERY_MS, 'NX')) === 'OK') {
       result.purgedKeys = await s.idempotency.purgeOlderThan(24);
     }
+    if (s.config.DEMO_MODE && !signal?.aborted) {
+      result.autoReset = [];
+      for (const eventId of await s.events.listOpenEvents()) {
+        if (await maybeAutoReset(s, eventId)) result.autoReset.push(eventId);
+      }
+    }
     return result;
   });
   return outcome.ran ? outcome.result : { ran: false };
+}
+
+/** Traffic starts maintenance at most this often, per instance and across instances. */
+const TRIGGER_EVERY_MS = 30_000;
+
+/**
+ * Returns a function for busy routes to call after responding. It costs nothing most of
+ * the time: an in-process check skips the Redis gate (SET NX PX) unless this instance
+ * hasn't tried for 30 s, and only the instance that wins the gate runs maintenance, in the
+ * background (waitUntil on Vercel) so the response is never delayed.
+ */
+export function createMaintenanceTrigger(
+  s: Parameters<typeof runMaintenance>[0] & Pick<Services, 'background'>,
+): () => void {
+  let nextTryAt = 0;
+  return () => {
+    const now = Date.now();
+    if (now < nextTryAt) return;
+    nextTryAt = now + TRIGGER_EVERY_MS;
+    s.background(
+      (async () => {
+        const won = await s.redis.set(keys.maintenanceTrigger(), '1', 'PX', TRIGGER_EVERY_MS, 'NX');
+        if (won === 'OK') await runMaintenance(s);
+      })(),
+    );
+  };
 }
 
 interface MaintenanceLog {

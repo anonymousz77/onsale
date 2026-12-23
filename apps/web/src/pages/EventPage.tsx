@@ -10,7 +10,8 @@ export function EventPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: event, error } = useEvent();
-  const { data: stats } = useStats(event?.id);
+  // The landing page only shows seats left and people waiting: every 5 s is plenty.
+  const { data: stats } = useStats(event?.id, 5000);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
 
@@ -27,8 +28,8 @@ export function EventPage() {
     setJoinError(null);
     try {
       const existing = loadSession(event.id);
-      const res = await api.joinQueue(event.id, existing?.sessionId);
-      saveSession({ eventId: event.id, sessionId: res.sessionId });
+      const res = await api.joinQueue(event.id, existing?.queueToken);
+      saveSession({ eventId: event.id, queueToken: res.queueToken });
       navigate('/queue');
     } catch (err) {
       setJoinError(err instanceof ApiError ? err.message : 'Could not join the queue. Try again.');

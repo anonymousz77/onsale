@@ -8,6 +8,7 @@ export ACCESS_TOKEN_SECRET="${ACCESS_TOKEN_SECRET:-$(openssl rand -hex 32)}"
 export RATE_LIMIT_ENABLED=false
 export ADMIT_RATE_PER_SEC="${ADMIT_RATE_PER_SEC:-150}"
 export MAX_ACTIVE_SESSIONS="${MAX_ACTIVE_SESSIONS:-400}"
-export ENABLE_SIMULATOR=false
+export DEMO_MODE=false
 export LOG_LEVEL=warn
+node dist/release.js
 exec node dist/server.js

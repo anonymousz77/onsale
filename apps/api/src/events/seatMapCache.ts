@@ -1,5 +1,6 @@
 import type { SeatHolds, SeatState } from '../holds/seatHolds.js';
-import type { EventsRepo } from './eventsRepo.js';
+import { MAX_CACHED_EVENTS, type EventsRepo } from './eventsRepo.js';
+import { setBounded } from '../lib/bounded.js';
 
 interface Snapshot {
   states: Map<string, SeatState>;
@@ -45,6 +46,11 @@ export class SeatMapCache {
     return pending;
   }
 
+  /** Number of events with a cached snapshot in this process. */
+  cacheSize(): number {
+    return this.snapshots.size;
+  }
+
   invalidate(eventId: string): void {
     this.snapshots.delete(eventId);
   }
@@ -62,7 +68,7 @@ export class SeatMapCache {
       code += CODE[st];
     }
     const snap = { states, code, available, sold, at: Date.now() };
-    this.snapshots.set(eventId, snap);
+    setBounded(this.snapshots, eventId, snap, MAX_CACHED_EVENTS);
     return snap;
   }
 }
