@@ -50,13 +50,18 @@ return {'ok'}
 // Confirms the session still owns every seat and extends the holds so they
 // cannot expire while payment is in flight. Returns the seats it does NOT own.
 // KEYS[1..n]=hold keys  ARGV[1]=session ARGV[2]=ttlMs ARGV[3..]=seat ids
+// KEYS[1..n]=hold keys  KEYS[n+1]=cart  ARGV[1]=session ARGV[2]=ttl ms ARGV[3..]=seat ids
 const VERIFY_EXTEND_LUA = `
+local n = #KEYS - 1
 local missing = {}
-for i = 1, #KEYS do
+for i = 1, n do
   if redis.call('GET', KEYS[i]) ~= ARGV[1] then missing[#missing + 1] = ARGV[i + 2] end
 end
 if #missing == 0 then
-  for i = 1, #KEYS do redis.call('PEXPIRE', KEYS[i], ARGV[2]) end
+  for i = 1, n do redis.call('PEXPIRE', KEYS[i], ARGV[2]) end
+  -- The cart lives exactly as long as its holds; otherwise it lapses first and the buyer
+  -- sees an empty cart while their seats are still held.
+  redis.call('PEXPIRE', KEYS[n + 1], ARGV[2])
 end
 return missing
 `;
@@ -133,8 +138,9 @@ export class SeatHolds {
     return (await evalScript(
       this.redis,
       VERIFY_EXTEND_LUA,
-      seatIds.length,
+      seatIds.length + 1,
       ...seatIds.map((s) => keys.hold(eventId, s)),
+      keys.sessionHolds(eventId, session),
       session,
       String(extendSec * 1000),
       ...seatIds,

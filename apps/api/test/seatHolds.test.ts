@@ -107,3 +107,15 @@ describe('Lua scripts', () => {
     }
   });
 });
+
+describe('verifyAndExtend', () => {
+  it('extends the cart together with its holds, so the cart never expires first', async () => {
+    const seats = await firstSeats(ctx, 2);
+    await holds.hold(ctx.eventId, 'extend_session', seats);
+    expect(await holds.verifyAndExtend(ctx.eventId, 'extend_session', seats, 900)).toEqual([]);
+
+    const cart = await holds.cart(ctx.eventId, 'extend_session');
+    expect(cart.seatIds.sort()).toEqual([...seats].sort());
+    expect(cart.expiresAt!).toBeGreaterThan(Date.now() + 850_000);
+  });
+});
