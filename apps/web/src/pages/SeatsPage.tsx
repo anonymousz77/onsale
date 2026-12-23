@@ -169,12 +169,9 @@ export function SeatsPage() {
     try {
       const order = await api.checkout(event.id, token, idempotencyKey.current, seatIds, card);
       saveOrderToken(order.orderId, order.orderToken);
-      const seats = placed.filter((s) => order.seatIds.includes(s.id));
       queryClient.removeQueries({ queryKey: ['availability'] });
       queryClient.removeQueries({ queryKey: ['cart'] });
-      navigate('/confirmation', {
-        state: { order, seats, layout: event.layout, eventName: event.name, venue: event.venue, startsAt: event.startsAt },
-      });
+      navigate(`/orders/${order.orderId}`);
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
       if (err.code === 'network_error') {

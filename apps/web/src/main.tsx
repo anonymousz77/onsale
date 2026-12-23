@@ -6,7 +6,7 @@ import { Layout } from './components/Layout';
 import { EventPage } from './pages/EventPage';
 import { QueuePage } from './pages/QueuePage';
 import { SeatsPage } from './pages/SeatsPage';
-import { ConfirmationPage } from './pages/ConfirmationPage';
+import { OrderPage } from './pages/OrderPage';
 import { OpsPage } from './pages/OpsPage';
 import { NotFound } from './pages/NotFound';
 // Self-hosted fonts: no third-party requests, no layout shift from a slow font CDN.
@@ -27,7 +27,7 @@ const router = createBrowserRouter([
       { path: '/', element: <EventPage /> },
       { path: '/queue', element: <QueuePage /> },
       { path: '/seats', element: <SeatsPage /> },
-      { path: '/confirmation', element: <ConfirmationPage /> },
+      { path: '/orders/:orderId', element: <OrderPage /> },
       { path: '/ops', element: <OpsPage /> },
       { path: '*', element: <NotFound /> },
     ],
