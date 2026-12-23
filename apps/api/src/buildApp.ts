@@ -80,7 +80,7 @@ export function createServices(
     onAdmitted: (_eventId, count) => metrics.queueAdmitted.inc(count),
   });
   const holds = new SeatHolds(redis, config.HOLD_TTL_SEC);
-  const events = new EventsRepo(db, holds);
+  const events = new EventsRepo(db, holds, config.NODE_ENV === 'test' ? 0 : 5_000);
   const seatMap = new SeatMapCache(events, holds, config.NODE_ENV === 'test' ? 0 : 250);
   const idempotency = new IdempotencyStore(db);
   const provider =

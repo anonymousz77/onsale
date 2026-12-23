@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { keys } from '../lib/redis.js';
+import { keys, evalScript } from '../lib/redis.js';
 
 /**
  * Seat holds ("the cart").
@@ -82,8 +82,7 @@ return released
 `;
 
 export type HoldResult =
-  | { ok: true; seatIds: string[]; expiresAt: number }
-  | { ok: false; reason: 'sold' | 'held'; seatId: string };
+  { ok: true; seatIds: string[]; expiresAt: number } | { ok: false; reason: 'sold' | 'held'; seatId: string };
 
 export type SeatState = 'available' | 'held' | 'mine' | 'sold';
 
@@ -107,7 +106,8 @@ export class SeatHolds {
   async hold(eventId: string, session: string, seatIds: string[], now = Date.now()): Promise<HoldResult> {
     const unique = [...new Set(seatIds)];
     const ttlMs = this.ttlSec * 1000;
-    const res = (await this.redis.eval(
+    const res = (await evalScript(
+      this.redis,
       HOLD_LUA,
       2 + unique.length,
       keys.sold(eventId),
@@ -130,7 +130,8 @@ export class SeatHolds {
 
   /** Returns seats the session no longer holds. Empty array = all good, holds extended by `extendSec`. */
   async verifyAndExtend(eventId: string, session: string, seatIds: string[], extendSec: number): Promise<string[]> {
-    return (await this.redis.eval(
+    return (await evalScript(
+      this.redis,
       VERIFY_EXTEND_LUA,
       seatIds.length,
       ...seatIds.map((s) => keys.hold(eventId, s)),
@@ -142,7 +143,8 @@ export class SeatHolds {
 
   async commitSold(eventId: string, session: string, seatIds: string[]): Promise<void> {
     if (seatIds.length === 0) return;
-    await this.redis.eval(
+    await evalScript(
+      this.redis,
       COMMIT_LUA,
       2 + seatIds.length,
       keys.sold(eventId),
@@ -153,7 +155,8 @@ export class SeatHolds {
   }
 
   async release(eventId: string, session: string): Promise<number> {
-    return (await this.redis.eval(
+    return (await evalScript(
+      this.redis,
       RELEASE_LUA,
       1,
       keys.sessionHolds(eventId, session),

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
-import { keys } from '../lib/redis.js';
+import { keys, evalScript } from '../lib/redis.js';
 
 /**
  * Virtual waiting room.
@@ -152,7 +152,8 @@ export class WaitingRoom {
   ): Promise<'joined' | 'waiting' | 'active'> {
     // Tie-break same-millisecond joins with a fractional component so ordering is stable.
     const score = now + Math.random() / 1000;
-    return (await this.redis.eval(
+    return (await evalScript(
+      this.redis,
       JOIN_LUA,
       4,
       keys.waiting(eventId),
@@ -167,7 +168,8 @@ export class WaitingRoom {
   }
 
   async status(eventId: string, sessionId: string, now = Date.now()): Promise<QueueStatus> {
-    const res = (await this.redis.eval(
+    const res = (await evalScript(
+      this.redis,
       STATUS_LUA,
       4,
       keys.waiting(eventId),
@@ -197,7 +199,8 @@ export class WaitingRoom {
    * limit are one atomic script.
    */
   async admit(eventId: string, now = Date.now()): Promise<string[]> {
-    const admitted = (await this.redis.eval(
+    const admitted = (await evalScript(
+      this.redis,
       ADMIT_LUA,
       5,
       keys.waiting(eventId),
