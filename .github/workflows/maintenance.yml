@@ -1,8 +1,7 @@
 name: Maintenance
 
 # Serverless deployments have no background timer. This settles stuck orders, purges old
-# idempotency keys and resets a sold-out demo even when nobody visits, and its regular
-# database query keeps the free Supabase project from pausing.
+# idempotency keys and resets a sold-out demo even when nobody visits.
 on:
   schedule:
     - cron: '17 * * * *'

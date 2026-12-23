@@ -17,8 +17,10 @@ The free tiers add two constraints:
 
 - Upstash Redis allows 500K commands a month, and bills every `redis.call` inside a Lua
   script. A measured 300-buyer simulator run costs about 11.5K commands.
-- Supabase is reached through its transaction pooler, where per-session `SET` and session
-  advisory locks don't reliably apply.
+- Postgres (Neon) is reached through a transaction pooler, where per-session `SET` and
+  session advisory locks don't reliably apply. (This was first written for Supabase, which
+  pools the same way; the deploy moved to Neon when the Supabase organization ran out of
+  free projects.)
 
 ## Decision
 
@@ -28,8 +30,7 @@ The free tiers add two constraints:
      `@vercel/functions`; a plain promise elsewhere). An in-process check plus a Redis
      gate (`SET NX PX 30000`) limit this to one run per 30 seconds across all instances.
   2. `POST /internal/maintenance`, protected by a `MAINTENANCE_TOKEN` bearer.
-  3. A scheduled GitHub Action calls that endpoint hourly. It also keeps the free
-     Supabase project from pausing for inactivity.
+  3. A scheduled GitHub Action calls that endpoint hourly.
 
   Long-running servers keep the timer (`MAINTENANCE_INTERVAL_MS`, 0 on Vercel).
 - **`/simulate` runs its bots after the response**, held open by `waitUntil` and stopped
