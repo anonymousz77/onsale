@@ -31,17 +31,20 @@ the open, with the trade-offs written down:
 
 ## Results
 
-From [`load/`](load/README.md): 2,000 simulated buyers, 696 seats, one API process on a
-2 vCPU machine shared with Postgres, Redis and the load generator itself.
+From [`load/`](load/README.md): 2,000 buyers and 2,000 landing-page browsers at once, 696
+seats, one API process on a 2 vCPU GitHub Actions runner shared with Postgres, Redis and the
+load generator itself. Same workflow before and after this fork's changes:
 
-| | |
-| --- | --- |
-| Seats sold | **696 / 696** in ~20 s |
-| Seats sold more than once | **0** (audited in Postgres after the run) |
-| Unexpected errors | **0** of 24,251 requests |
-| Seat hold, median / p95 | 8 ms / 168 ms |
-| Checkout incl. simulated payment, median / p95 | 173 ms / 327 ms |
-| Buyers told "sold out" instead of waiting forever | 1,418 |
+| | Before ([run](https://github.com/anonymousz77/onsale/actions/runs/50652434481)) | After ([run](https://github.com/anonymousz77/onsale/actions/runs/51322267514)) |
+| --- | --- | --- |
+| Seats sold | 687 / 696 | **696 / 696** |
+| Seats sold more than once | 0 | **0** (audited in Postgres after the run) |
+| People with more than 8 seats | (no limit) | **0** |
+| Unexpected errors | 0 of 80,973 requests | **0** of 116,260 requests |
+| Checkout p95 | 47.3 s | **5.17 s** |
+| `/stats` p95 | 10.7 s | **706 ms** |
+| Time in the waiting room, p95 | 41.5 s | **26.1 s** |
+| Throughput | 731 req/s | 1,025 req/s |
 
 CI repeats a smaller version of this test on every push and fails the build if the
 audit finds a single double-sold seat.
