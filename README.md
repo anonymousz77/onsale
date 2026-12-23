@@ -240,7 +240,7 @@ Work on top of the original project, newest last. Each item is its own commit wi
   Dependabot. Node 22 is required.
 - **Serverless-ready:** admission runs inside queue requests instead of a
   leader-elected loop; maintenance is started by traffic (in `waitUntil`) and by an
-  hourly GitHub Actions schedule; migrations moved to a release step and the server
+  15-minute GitHub Actions schedule; migrations moved to a release step and the server
   refuses to start on an outdated schema; database timeouts are set on the role so they
   hold behind a transaction pooler; the crowd simulator is capped per run and per day.
 - **Deployed on Vercel**, with Postgres on Neon and Redis on Upstash, all on free plans. A test boots the

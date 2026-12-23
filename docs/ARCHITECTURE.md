@@ -165,7 +165,7 @@ a sold-out event. Nothing runs it on a timer in serverless:
   30 s across all instances (an in-process gate, then `SET NX PX 30000` in Redis). On
   Vercel it runs inside `waitUntil`, so the response isn't delayed.
 - A GitHub Actions schedule calls `POST /internal/maintenance` (Bearer
-  `MAINTENANCE_TOKEN`) every hour, so a charged order is settled even on a quiet site.
+  `MAINTENANCE_TOKEN`) every 15 minutes, so a charged order is settled even on a quiet site.
 - A long-running server (Docker, local dev) keeps a 30 s timer instead.
 
 See [ADR 6](adr/0006-serverless-maintenance.md).
