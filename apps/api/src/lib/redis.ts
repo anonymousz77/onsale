@@ -6,6 +6,8 @@ import { Redis } from 'ioredis';
  * scripts valid on clustered/managed Redis (e.g. Upstash, ElastiCache cluster mode).
  */
 export const keys = {
+  /** Gate for settling one order from a lookup: at most one attempt per 10 s. */
+  orderSettle: (orderId: string) => `order:{${orderId}}:settle`,
   waiting: (e: string) => `q:{${e}}:waiting`,
   lastAdmitAt: (e: string) => `q:{${e}}:lastAdmitAt`,
   /** The running crowd: "<runId> <bots left>". Under q:{e}: so a reset clears it. */

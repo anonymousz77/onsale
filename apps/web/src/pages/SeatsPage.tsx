@@ -5,6 +5,7 @@ import { api, ApiError, money, type PaymentMethod } from '../lib/api';
 import { bestAvailable, decodeState, placeSeats, type PlacedSeat, type SeatState } from '../lib/seats';
 import { formatCountdown, useEvent, useNow } from '../lib/hooks';
 import { clearAccess, loadSession } from '../lib/session';
+import { saveOrderToken } from '../lib/orderTokens';
 import { Legend, SeatMap } from '../components/SeatMap';
 
 const MAX_SEATS = 8;
@@ -167,6 +168,7 @@ export function SeatsPage() {
     const seatIds = [...mine];
     try {
       const order = await api.checkout(event.id, token, idempotencyKey.current, seatIds, card);
+      saveOrderToken(order.orderId, order.orderToken);
       const seats = placed.filter((s) => order.seatIds.includes(s.id));
       queryClient.removeQueries({ queryKey: ['availability'] });
       queryClient.removeQueries({ queryKey: ['cart'] });
