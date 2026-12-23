@@ -362,3 +362,46 @@ describe('stripe outcomes', () => {
     expect(settled).toEqual([{ status: 'failed' }]);
   });
 });
+
+describe('a key left in progress after its order settled elsewhere', () => {
+  it('replays the settled order instead of answering "still processing" until the key expires', async () => {
+    const { hashRequest } = await import('../src/checkout/idempotency.js');
+    const { transition } = await import('../src/checkout/transition.js');
+    const { withTx } = await import('../src/db/pool.js');
+    const idem = ctx.services.idempotency;
+    const seats = await firstSeats(ctx, 1);
+    const hash = hashRequest({ seats });
+    expect(await idem.begin('webhook_buyer', 'key-stuck-0001', hash)).toEqual({ kind: 'new' });
+
+    // Checkout created the order, then died; a webhook settled it, but completing the key failed.
+    const orderId = await withTx(ctx.db, async (tx) => {
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO orders (event_id, session_id, subtotal_cents, fees_cents, total_cents) VALUES ($1, 'webhook_buyer', 100, 10, 110) RETURNING id`,
+        [ctx.eventId],
+      );
+      await tx.query('INSERT INTO order_seats (order_id, event_id, seat_id) VALUES ($1, $2, $3)', [
+        rows[0]!.id,
+        ctx.eventId,
+        seats[0],
+      ]);
+      await tx.query(
+        `INSERT INTO payments (order_id, provider, method, status, amount_cents) VALUES ($1, 'stripe', 'pm_card_visa', 'confirming', 110)`,
+        [rows[0]!.id],
+      );
+      await idem.attachOrder('webhook_buyer', 'key-stuck-0001', rows[0]!.id, tx);
+      return rows[0]!.id;
+    });
+    await withTx(ctx.db, (tx) =>
+      transition(tx, orderId, 'pending', 'paid', { paymentStatus: 'succeeded', paymentRef: 'pi_hook' }),
+    );
+
+    const replay = await idem.begin('webhook_buyer', 'key-stuck-0001', hash);
+    expect(replay).toMatchObject({
+      kind: 'replay',
+      response: {
+        statusCode: 201,
+        body: { orderId, status: 'paid', seatIds: [seats[0]], totalCents: 110, paymentReference: 'pi_hook' },
+      },
+    });
+  });
+});

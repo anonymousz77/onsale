@@ -36,17 +36,25 @@ export class IdempotencyStore {
       status: string;
       response_code: number | null;
       response_body: unknown;
-    }>('SELECT request_hash, status, response_code, response_body FROM idempotency_keys WHERE key = $1 AND session_id = $2', [
-      key,
-      session,
-    ]);
+      order_id: string | null;
+    }>(
+      'SELECT request_hash, status, response_code, response_body, order_id FROM idempotency_keys WHERE key = $1 AND session_id = $2',
+      [key, session],
+    );
     const row = rows[0];
     if (!row) throw new AppError(409, 'idempotency_conflict', 'Idempotency key state changed, retry the request');
     if (row.request_hash !== requestHash) {
       throw new AppError(422, 'idempotency_key_reused', 'This Idempotency-Key was already used with a different request body');
     }
     if (row.status === 'in_progress') {
-      throw new AppError(409, 'request_in_progress', 'A request with this Idempotency-Key is still being processed');
+      // Its order may have been settled elsewhere (a webhook, the reconciler) by something
+      // that then failed to complete this key. Answer from the order, and complete it now.
+      const settled = row.order_id ? await this.settledResponse(row.order_id) : null;
+      if (!settled) {
+        throw new AppError(409, 'request_in_progress', 'A request with this Idempotency-Key is still being processed');
+      }
+      await this.completeByOrder(row.order_id!, settled);
+      return { kind: 'replay', response: settled };
     }
     return { kind: 'replay', response: { statusCode: row.response_code!, body: row.response_body } };
   }
@@ -79,6 +87,47 @@ export class IdempotencyStore {
        WHERE order_id = $1 AND status = 'in_progress'`,
       [orderId, response.statusCode, JSON.stringify(response.body)],
     );
+  }
+
+  /** The response for an order that is no longer pending, or null while it still is. */
+  private async settledResponse(orderId: string): Promise<StoredResponse | null> {
+    const { rows } = await this.db.query<{
+      status: string;
+      subtotal_cents: number;
+      fees_cents: number;
+      total_cents: number;
+      payment_ref: string | null;
+      failure_reason: string | null;
+      seat_ids: string[];
+    }>(
+      `SELECT o.status, o.subtotal_cents, o.fees_cents, o.total_cents, COALESCE(p.provider_ref, o.payment_ref) AS payment_ref,
+              o.failure_reason,
+              COALESCE(array_agg(os.seat_id::text) FILTER (WHERE os.seat_id IS NOT NULL), '{}') AS seat_ids
+         FROM orders o LEFT JOIN order_seats os ON os.order_id = o.id LEFT JOIN payments p ON p.order_id = o.id
+        WHERE o.id = $1
+        GROUP BY o.id, p.provider_ref`,
+      [orderId],
+    );
+    const o = rows[0];
+    if (!o || o.status === 'pending') return null;
+    if (o.status === 'paid') {
+      return {
+        statusCode: 201,
+        body: {
+          orderId,
+          status: 'paid',
+          seatIds: o.seat_ids,
+          subtotalCents: o.subtotal_cents,
+          feesCents: o.fees_cents,
+          totalCents: o.total_cents,
+          paymentReference: o.payment_ref,
+        },
+      };
+    }
+    return {
+      statusCode: 402,
+      body: { error: { code: 'payment_declined', message: o.failure_reason ?? 'Payment failed' }, orderId, status: 'failed' },
+    };
   }
 
   async purgeOlderThan(hours: number): Promise<number> {
