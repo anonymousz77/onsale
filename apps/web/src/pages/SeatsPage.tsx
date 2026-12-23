@@ -173,7 +173,11 @@ export function SeatsPage() {
       queryClient.removeQueries({ queryKey: ['cart'] });
       navigate(`/orders/${order.orderId}`);
     } catch (err) {
-      if (!(err instanceof ApiError)) throw err;
+      if (!(err instanceof ApiError)) {
+        // Not a server answer (a bug or a browser failure): say so rather than fail silently.
+        setNotice({ tone: 'error', text: 'Something went wrong on this page. Press Pay again: you won’t be charged twice.' });
+        return;
+      }
       if (err.code === 'network_error') {
         setNotice({ tone: 'error', text: `${err.message} Press Pay again: you won’t be charged twice.` });
       } else if (err.status === 401) {
