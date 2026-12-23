@@ -117,8 +117,8 @@ simulator work without a long-running process.
   ([ADR 5](docs/adr/0005-request-driven-admission.md)), so no background loop spends
   commands.
 - **Maintenance:** busy routes start it at most once per 30 s, and the scheduled workflow
-  calls it hourly (`17 * * * *`). That keeps private-repo Actions usage far below the free
-  2,000 minutes.
+  calls it every 15 minutes (`7,22,37,52 * * * *`). Actions minutes are free on a public
+  repository; on a private one, run it hourly to stay inside the free 2,000 minutes.
 - **Neon** suspends compute after a few idle minutes. The first request after that waits
   for a cold start of about a second.
 - **Vercel Hobby:** functions run for at most 300 s. A simulator run stops itself at

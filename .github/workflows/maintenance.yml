@@ -4,7 +4,8 @@ name: Maintenance
 # idempotency keys and resets a sold-out demo even when nobody visits.
 on:
   schedule:
-    - cron: '17 * * * *'
+    # Every 15 minutes, off the top of the hour (Actions minutes are free on a public repo).
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 permissions: {}
