@@ -22,6 +22,15 @@ describe('Vercel entry point', () => {
     expect(readFileSync(join(root, 'src/index.ts'), 'utf8')).toMatch(/import ['"]\.\/server\.js['"]/);
   });
 
+  // On Vercel, listen() is taken over by the platform and its promise never settles. A
+  // top-level await on it keeps server.ts from ever finishing loading, so every request
+  // hung until the platform gave up.
+  it('does not wait for listen() while server.ts loads', () => {
+    const server = readFileSync(join(import.meta.dirname, '../src/server.ts'), 'utf8');
+    expect(server).toMatch(/app\.listen\(/);
+    expect(server).not.toMatch(/await\s+app\.listen\(/);
+  });
+
   // Vercel's module loader can't require() an ES module, which Node does by default. A
   // CommonJS dependency that requires an ESM-only package (@fastify/static did, through
   // swagger-ui) loads fine in tests and crashes every function invocation.

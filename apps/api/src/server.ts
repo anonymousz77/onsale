@@ -58,7 +58,10 @@ const stopMaintenance =
     ? startMaintenance(services, { intervalMs: config.MAINTENANCE_INTERVAL_MS, log: app.log })
     : async () => undefined;
 
-await app.listen({ port: config.PORT, host: config.HOST });
+// Not awaited: on Vercel the platform takes over listen() and its promise never settles,
+// so awaiting it would keep this module, and every request, from ever finishing loading.
+// A real failure to listen (port in use) still stops the process.
+app.listen({ port: config.PORT, host: config.HOST }).catch(fail);
 
 // Graceful shutdown: stop taking traffic, let in-flight checkouts finish, then close pools.
 let shuttingDown = false;
