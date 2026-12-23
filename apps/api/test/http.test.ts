@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { buildApp } from '../src/buildApp.js';
 import { createRedis, keys } from '../src/lib/redis.js';
 import { loadConfig } from '../src/config.js';
-import { admitNow, reset, setup, type TestContext } from './helpers.js';
+import { admitNow, reset, setup, type TestContext, guestToken } from './helpers.js';
 
 let ctx: TestContext;
 let app: FastifyInstance;
@@ -20,11 +20,19 @@ afterAll(async () => {
 beforeEach(() => reset(ctx));
 
 async function enterStore(): Promise<{ queueToken: string; token: string }> {
-  const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
+  const join = await app.inject({
+    method: 'POST',
+    url: `/events/${ctx.eventId}/queue`,
+    headers: { authorization: `Bearer ${await guestToken(app)}` },
+    payload: {},
+  });
   expect(join.statusCode).toBe(200);
   const { queueToken } = join.json();
   await admitNow(ctx);
-  const status = await app.inject({ url: `/events/${ctx.eventId}/queue/status`, headers: { authorization: `Bearer ${queueToken}` } });
+  const status = await app.inject({
+    url: `/events/${ctx.eventId}/queue/status`,
+    headers: { authorization: `Bearer ${queueToken}` },
+  });
   const body = status.json();
   expect(body.state).toBe('admitted');
   return { queueToken, token: body.accessToken };
@@ -32,7 +40,12 @@ async function enterStore(): Promise<{ queueToken: string; token: string }> {
 
 describe('HTTP API', () => {
   it('polling the queue admits buyers by itself, with no background loop', async () => {
-    const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
+    const join = await app.inject({
+      method: 'POST',
+      url: `/events/${ctx.eventId}/queue`,
+      headers: { authorization: `Bearer ${await guestToken(app)}` },
+      payload: {},
+    });
     const { queueToken } = join.json();
     const status = await app.inject({
       url: `/events/${ctx.eventId}/queue/status`,
@@ -44,9 +57,7 @@ describe('HTTP API', () => {
   it('50 concurrent /stats calls run the sales query once, and the response is CDN-cacheable', async () => {
     const spy = vi.spyOn(ctx.services.events, 'salesSummary');
     try {
-      const responses = await Promise.all(
-        Array.from({ length: 50 }, () => app.inject({ url: `/events/${ctx.eventId}/stats` })),
-      );
+      const responses = await Promise.all(Array.from({ length: 50 }, () => app.inject({ url: `/events/${ctx.eventId}/stats` })));
       for (const res of responses) expect(res.statusCode).toBe(200);
       expect(spy).toHaveBeenCalledTimes(1);
       expect(responses[0]!.headers['cache-control']).toBe('public, s-maxage=1, stale-while-revalidate=2');
@@ -82,7 +93,16 @@ describe('HTTP API', () => {
         const res = await app.inject({ url: `/events/${id}${path}` });
         expect(res.statusCode, `GET /events/<random>${path}`).toBe(404);
       }
-      expect((await app.inject({ method: 'POST', url: `/events/${id}/queue`, payload: {} })).statusCode).toBe(404);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/events/${id}/queue`,
+            headers: { authorization: `Bearer ${await guestToken(app)}` },
+            payload: {},
+          })
+        ).statusCode,
+      ).toBe(404);
     }
     expect(ctx.services.events.cacheSize() + ctx.services.seatMap.cacheSize()).toBe(cachedBefore);
     expect(await ctx.redis.dbsize()).toBe(redisKeysBefore);
@@ -107,7 +127,10 @@ describe('HTTP API', () => {
   });
 
   it('rate limits by the real client address: forged X-Forwarded-For values share one limit', async () => {
-    const limited = await buildApp({ ...ctx.services, config: { ...ctx.config, RATE_LIMIT_ENABLED: true, RATE_LIMIT_PER_MIN: 5 } });
+    const limited = await buildApp({
+      ...ctx.services,
+      config: { ...ctx.config, RATE_LIMIT_ENABLED: true, RATE_LIMIT_PER_MIN: 5 },
+    });
     try {
       const codes: number[] = [];
       for (let i = 0; i < 6; i++) {
@@ -234,7 +257,12 @@ describe('HTTP API', () => {
     const a = await enterStore();
     const b = await enterStore();
     const seatId = (await app.inject({ url: `/events/${ctx.eventId}/seats` })).json().seats[5].id;
-    await app.inject({ method: 'PUT', url: `/events/${ctx.eventId}/cart`, headers: { authorization: `Bearer ${a.token}` }, payload: { seatIds: [seatId] } });
+    await app.inject({
+      method: 'PUT',
+      url: `/events/${ctx.eventId}/cart`,
+      headers: { authorization: `Bearer ${a.token}` },
+      payload: { seatIds: [seatId] },
+    });
     const res = await app.inject({
       method: 'PUT',
       url: `/events/${ctx.eventId}/cart`,
@@ -247,8 +275,16 @@ describe('HTTP API', () => {
 
   it('enforces the per-session seat limit', async () => {
     const { token } = await enterStore();
-    const seatIds = (await app.inject({ url: `/events/${ctx.eventId}/seats` })).json().seats.slice(0, 9).map((s: { id: string }) => s.id);
-    const res = await app.inject({ method: 'PUT', url: `/events/${ctx.eventId}/cart`, headers: { authorization: `Bearer ${token}` }, payload: { seatIds } });
+    const seatIds = (await app.inject({ url: `/events/${ctx.eventId}/seats` }))
+      .json()
+      .seats.slice(0, 9)
+      .map((s: { id: string }) => s.id);
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/events/${ctx.eventId}/cart`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { seatIds },
+    });
     expect(res.statusCode).toBe(400);
   });
 

@@ -6,7 +6,16 @@ const QUEUE_TOKEN_TTL_SEC = 12 * 3600;
 /** Long enough to come back to the confirmation page before the event. */
 const ORDER_TOKEN_TTL = '30d';
 
+/**
+ * v2 since accounts: the session is the user id (a uuid). Tokens from before carry a random
+ * session id and are refused, so nobody shops under an identity that no longer exists.
+ */
+const QUEUE_AUDIENCE = 'onsale:queue:v2';
+const SHOP_AUDIENCE = 'onsale:shop:v2';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export interface AccessClaims {
+  /** The user id. */
   session: string;
   eventId: string;
 }
@@ -29,7 +38,7 @@ export class AccessTokens {
       .setSubject(claims.session)
       .setIssuedAt()
       .setExpirationTime(Math.floor(expiresAtMs / 1000))
-      .setAudience('onsale:shop')
+      .setAudience(SHOP_AUDIENCE)
       .sign(this.key);
   }
 
@@ -44,14 +53,16 @@ export class AccessTokens {
       .setSubject(claims.session)
       .setIssuedAt()
       .setExpirationTime(`${ttlSec}s`)
-      .setAudience('onsale:queue')
+      .setAudience(QUEUE_AUDIENCE)
       .sign(this.key);
   }
 
   async verifyQueue(token: string): Promise<AccessClaims> {
     try {
-      const { payload } = await jwtVerify(token, this.key, { audience: 'onsale:queue', algorithms: ['HS256'] });
-      if (typeof payload.sub !== 'string' || typeof payload.evt !== 'string') throw new Error('malformed claims');
+      const { payload } = await jwtVerify(token, this.key, { audience: QUEUE_AUDIENCE, algorithms: ['HS256'] });
+      if (typeof payload.sub !== 'string' || !UUID.test(payload.sub) || typeof payload.evt !== 'string') {
+        throw new Error('malformed claims');
+      }
       return { session: payload.sub, eventId: payload.evt };
     } catch {
       throw new AppError(401, 'invalid_queue_token', 'Your place in line could not be verified. Please join the queue again.');
@@ -85,8 +96,10 @@ export class AccessTokens {
 
   async verify(token: string): Promise<AccessClaims> {
     try {
-      const { payload } = await jwtVerify(token, this.key, { audience: 'onsale:shop', algorithms: ['HS256'] });
-      if (typeof payload.sub !== 'string' || typeof payload.evt !== 'string') throw new Error('malformed claims');
+      const { payload } = await jwtVerify(token, this.key, { audience: SHOP_AUDIENCE, algorithms: ['HS256'] });
+      if (typeof payload.sub !== 'string' || !UUID.test(payload.sub) || typeof payload.evt !== 'string') {
+        throw new Error('malformed claims');
+      }
       return { session: payload.sub, eventId: payload.evt };
     } catch {
       throw new AppError(401, 'invalid_access_token', 'Your access pass is invalid or has expired. Please rejoin the queue.');

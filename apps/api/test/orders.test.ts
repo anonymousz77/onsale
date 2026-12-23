@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/buildApp.js';
-import { admitNow, firstSeats, reset, setup, type TestContext } from './helpers.js';
+import { admitNow, firstSeats, reset, setup, type TestContext, guestToken } from './helpers.js';
 
 let ctx: TestContext;
 let app: FastifyInstance;
@@ -18,7 +18,12 @@ afterAll(async () => {
 beforeEach(() => reset(ctx));
 
 async function enterStore(): Promise<string> {
-  const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
+  const join = await app.inject({
+    method: 'POST',
+    url: `/events/${ctx.eventId}/queue`,
+    headers: { authorization: `Bearer ${await guestToken(app)}` },
+    payload: {},
+  });
   await admitNow(ctx);
   const status = await app.inject({
     url: `/events/${ctx.eventId}/queue/status`,

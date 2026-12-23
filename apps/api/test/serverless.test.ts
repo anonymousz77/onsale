@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/buildApp.js';
 import { keys } from '../src/lib/redis.js';
-import { reset, setup, type TestContext } from './helpers.js';
+import { reset, setup, type TestContext, guestToken } from './helpers.js';
 
 let ctx: TestContext;
 let background: Promise<unknown>[];
@@ -64,7 +64,16 @@ describe('maintenance triggers', () => {
     app.addHook('onRequest', async (_req, reply) => {
       response = reply.raw;
     });
-    expect((await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} })).statusCode).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/events/${ctx.eventId}/queue`,
+          headers: { authorization: `Bearer ${await guestToken(app)}` },
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(200);
     await Promise.all(background);
     expect(finishedAtRegistration).toEqual([false]);
   });
@@ -72,7 +81,16 @@ describe('maintenance triggers', () => {
   it('queue traffic starts maintenance in the background at most once per 30 s', async () => {
     await build();
     for (let i = 0; i < 3; i++) {
-      expect((await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} })).statusCode).toBe(200);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: `/events/${ctx.eventId}/queue`,
+            headers: { authorization: `Bearer ${await guestToken(app)}` },
+            payload: {},
+          })
+        ).statusCode,
+      ).toBe(200);
     }
     expect(background).toHaveLength(1);
     await Promise.all(background);
