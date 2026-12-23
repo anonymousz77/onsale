@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { limitReached, remainingSeats } from '../checkout/limits.js';
 import { requireAccess, requireUser, type Services } from '../buildApp.js';
 import { AppError } from '../lib/errors.js';
 import { allInPrice } from '../checkout/pricing.js';
@@ -277,6 +278,10 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
       const unknown = req.body.seatIds.find((id) => !byId.has(id));
       if (unknown) throw new AppError(400, 'invalid_seats', `Seat ${unknown} does not belong to this event`);
 
+      // Don't let a buyer hold seats they could never pay for; Postgres at checkout has the final word.
+      const remaining = await remainingSeats(s.db, eventId, req.access!.session);
+      if (req.body.seatIds.length > remaining) throw limitReached(remaining);
+
       const result = await s.holds.hold(eventId, req.access!.session, req.body.seatIds);
       s.metrics.holdAttempts.inc({ result: result.ok ? 'ok' : result.reason });
       if (!result.ok) {
@@ -295,7 +300,13 @@ export async function registerRoutes(fastify: FastifyInstance, s: Services) {
   app.get(
     '/events/:eventId/cart',
     { preHandler: guard, schema: { tags: ['cart'], security: [{ accessPass: [] }], params: EventParams } },
-    async (req) => s.holds.cart(req.params.eventId, req.access!.session),
+    async (req) => {
+      const [cart, remaining] = await Promise.all([
+        s.holds.cart(req.params.eventId, req.access!.session),
+        remainingSeats(s.db, req.params.eventId, req.access!.session),
+      ]);
+      return { ...cart, remaining };
+    },
   );
 
   app.delete(
