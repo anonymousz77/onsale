@@ -14,7 +14,7 @@ import { FOCUS } from './layout';
 import { INK } from './inks';
 import { Quads } from './geom';
 
-export type WorldOptions = { quality?: 'high' | 'low'; reducedMotion?: boolean };
+export type WorldOptions = { quality?: 'high' | 'low'; reducedMotion?: boolean; /** A lower ceiling for the pixel ratio, e.g. 1 where WebGL is drawn in software. */ maxPixelRatio?: number };
 const HEAD = 60;                                                        // height of the page header in px
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -93,7 +93,7 @@ export async function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions 
   };
 
   // ---- loop: draws only while something is moving, at a pixel ratio the machine can hold --------------------
-  let raf = 0, last = 0, idle = 0, restAt = 0, ticking = false, ratio = Math.min(devicePixelRatio, low ? 1.5 : 2), slow = 0, night = 0, nightGoal = 0, drop = -1, dropDone = () => {}, ambient = !still;
+  let raf = 0, last = 0, idle = 0, restAt = 0, ticking = false, ratio = Math.min(devicePixelRatio, low ? 1.5 : 2, opts.maxPixelRatio ?? 2), slow = 0, night = 0, nightGoal = 0, drop = -1, dropDone = () => {}, ambient = !still;
   const draw = () => { r.clear(); r.render(scene, cam); if (cover > 0.001) { r.clearDepth(); r.render(cloth.scene, cloth.cam); } };
   let calm = false;                                                     // only flags are moving: 30 frames a second is plenty
   const tick = (now: number) => {

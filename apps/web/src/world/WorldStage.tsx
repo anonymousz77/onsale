@@ -9,15 +9,36 @@ const Failed = createContext(true);
 /** True once 3D is known not to run here (and outside a stage). False while it is still starting: show stills only when this is true. */
 export const useWorldFailed = () => useContext(Failed);
 
-const canRun = () => {
+/** True for renderers that draw WebGL on the processor instead of a graphics card. */
+export const softwareRenderer = (name: string) => /swiftshader|llvmpipe|softpipe|basic render|software/i.test(name);
+
+/** null when 3D can't run here (no WebGL 2, or data saver on); otherwise whether it would be drawn in software. */
+const probe = (): { software: boolean } | null => {
   const c = (navigator as { connection?: { saveData?: boolean } }).connection;
-  if (c?.saveData) return false;
-  try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+  if (c?.saveData) return null;
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return null;
+    const name = String(gl.getParameter(gl.RENDERER) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return { software: softwareRenderer(name) };
+  } catch { return null; }
 };
 const quality = () => {
   const n = navigator as { deviceMemory?: number; hardwareConcurrency?: number };
   return matchMedia('(pointer: coarse)').matches || (n.deviceMemory ?? 8) <= 4 || (n.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high';
 };
+
+/** Resolves once a page heading (h1) has been painted, or after `cap` ms, or at once where paints can't be observed. */
+function headingPainted(cap = 3000) {
+  return new Promise<void>((resolve) => {
+    if (typeof PerformanceObserver === 'undefined' || !PerformanceObserver.supportedEntryTypes?.includes('largest-contentful-paint')) return resolve();
+    const done = () => { po.disconnect(); clearTimeout(t); resolve(); };
+    const po = new PerformanceObserver((list) => { if (list.getEntries().some((e) => (e as PerformanceEntry & { element?: Element | null }).element?.tagName === 'H1')) done(); });
+    const t = setTimeout(done, cap);
+    po.observe({ type: 'largest-contentful-paint', buffered: true });
+  });
+}
 
 /**
  * Mount once in the root layout, outside the router outlet, so the arena survives every navigation.
@@ -29,19 +50,22 @@ export function WorldStage({ children, still, lights = 'up' }: { children: React
     let dead = false, w: World | null = null; const el = canvas.current!, rm = matchMedia('(prefers-reduced-motion: reduce)');
     const lost = (e: Event) => { e.preventDefault(); w?.dispose(); w = null; setWorld(null); setFailed(true); };
     const start = async () => {
-      if (dead) return; if (!canRun()) return setFailed(true);
+      if (dead) return; const can = probe(); if (!can) return setFailed(true);
       try {
         const { createWorld } = await import('./world'); if (dead) return;
-        w = await createWorld(el, { quality: quality(), reducedMotion: rm.matches }); if (dead) { w.dispose(); return; }
+        // Drawn in software every pixel costs processor time the page needs: one pixel per CSS pixel is plenty there.
+        w = await createWorld(el, { quality: quality(), reducedMotion: rm.matches, maxPixelRatio: can.software ? 1 : undefined }); if (dead) { w.dispose(); return; }
         el.addEventListener('webglcontextlost', lost); setWorld(w);
       } catch (e) { console.error(e); setFailed(true); }
     };
-    // Let the text paint first (section 14: the act's name never waits for the 3D): the fonts in, two frames drawn,
-    // then the first idle moment. Building the scene holds the main thread, so it must not land on the first paint.
+    // Let the words paint first (section 14: the act's name never waits for the 3D). Opening a graphics context can hold
+    // the next frame back, and building the scene holds the main thread, so neither may land before the page's heading is
+    // on screen: wait for the paint of the first h1 (3 s at most, and at once where paints can't be observed), then the
+    // fonts, two frames and the first idle moment.
     let idle = 0, timer = 0;
     const later = () => { if (dead) return; if ('requestIdleCallback' in window) idle = requestIdleCallback(() => void start(), { timeout: 1200 }); else timer = setTimeout(() => void start(), 200) as unknown as number; };
     const fonts = document.fonts?.ready ?? Promise.resolve();
-    void Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]).then(() => requestAnimationFrame(() => requestAnimationFrame(later)));
+    void headingPainted().then(() => Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))])).then(() => requestAnimationFrame(() => requestAnimationFrame(later)));
     const motion = () => w?.setReducedMotion(rm.matches); rm.addEventListener('change', motion);
     return () => { dead = true; if (idle) cancelIdleCallback(idle); clearTimeout(timer); rm.removeEventListener('change', motion); el.removeEventListener('webglcontextlost', lost); w?.dispose(); };
   }, []);
