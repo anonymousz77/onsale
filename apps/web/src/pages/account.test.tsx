@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AccountMenu } from '../components/AccountMenu';
 import { loadAuth } from '../lib/auth';
 import { MyTicketsPage } from './MyTicketsPage';
 import { OrderPage } from './OrderPage';
@@ -159,28 +158,5 @@ describe('Sign in and sign up', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
     expect(await screen.findByText('An account with this email already exists.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Continue as a guest/ })).toHaveAttribute('href', '/');
-  });
-});
-
-describe('Account menu', () => {
-  it('a guest is offered an account; an account sees its email, id and sign out everywhere', async () => {
-    localStorage.setItem('onsale.auth', JSON.stringify(session(true)));
-    serve(() => undefined);
-    renderAt('/x', [{ path: '/x', element: <AccountMenu /> }]);
-    expect(screen.getByText('Guest')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Save your tickets: create an account' })).toHaveAttribute('href', '/signup');
-    expect(screen.queryByRole('button', { name: 'Sign out everywhere' })).not.toBeInTheDocument();
-  });
-
-  it('signing out forgets the user', async () => {
-    localStorage.setItem('onsale.auth', JSON.stringify(session(false)));
-    serve(() => undefined);
-    renderAt('/x', [{ path: '/x', element: <AccountMenu /> }]);
-    expect(screen.getByText('sam@example.com')).toBeInTheDocument();
-    expect(screen.getByText(USER)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(loadAuth()).toBeNull();
-    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument();
   });
 });

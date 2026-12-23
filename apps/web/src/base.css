@@ -1,0 +1,7 @@
+/* Base rules the kit expects (plan, section 6). Before ui.css. */
+*, ::before, ::after { box-sizing: border-box; }
+body, h1, h2, h3, p, dl, dd, ul, ol, figure { margin: 0; }
+.page { position: relative; z-index: 1; pointer-events: none; }
+.page :is(a, button, input, label, summary, select, textarea, [role='slider'], [role='grid'], [tabindex]), .solid { pointer-events: auto; }
+button, input, select, textarea { font: inherit; color: inherit; }
+img, svg { display: block; }

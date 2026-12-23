@@ -12,6 +12,6 @@ export const CUES: Record<CueName, { wide: Pose; tall: Pose }> = {
   bowl:    { wide: { pos: [0, 50, 41], at: [0, 1.5, 0.6], fov: 36, off: [-0.1375, 0.02] },        tall: { pos: [0, 66, 44], at: [0, 1, -0.5], fov: 40, off: [0, 0.2] } },
   order:   { wide: { pos: [19, 13, 19.5], at: [3.5, 4.2, -5], fov: 44, off: [-0.2, 0.05] },              tall: { pos: [14, 20, 32], at: [2, 5, -6], fov: 50, off: [0, 0.22] } },
   ops:     { wide: { pos: [-26, 36, 44], at: [4.5, 2, -1], fov: 42, off: [-0.1, 0.075] },       tall: { pos: [-30, 48, 56], at: [4, 2, -1], fov: 42, off: [0, 0.24] } },
-  door:    { wide: { pos: [17.6, 3.6, 28], at: [20.4, 4.6, 12], fov: 42, off: [-0.2, -0.03] },                     tall: { pos: [18, 5, 33], at: [20.2, 4.2, 12], fov: 44, off: [0, 0.2] } },
+  door:    { wide: { pos: [17.6, 3.6, 28], at: [20.4, 4.6, 12], fov: 42, off: [-0.2, -0.03] },                     tall: { pos: [18, 5, 33], at: [20.2, 4.2, 12], fov: 44, off: [0, 0.12] } },
   behind:  { wide: { pos: [30, 34, -44], at: [0, 4, 2], fov: 30 },                             tall: { pos: [30, 44, -56], at: [0, 4, 2], fov: 40 } },
 };

@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { formatDate, useEvent, useStats } from '../lib/hooks';
 import { saveSession } from '../lib/session';
 import { withUser } from '../lib/auth';
-import { REPO_URL } from '../components/Layout';
+import { REPO_URL } from '../components/Header';
 
 export function EventPage() {
   const navigate = useNavigate();
