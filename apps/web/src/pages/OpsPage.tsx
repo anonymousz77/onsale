@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, money, type Stats } from '../lib/api';
-import { useEvent, useStats } from '../lib/hooks';
+import { opsPollMs, useEvent, useStats } from '../lib/hooks';
 import { REPO_URL } from '../components/Layout';
 
-const HISTORY = 90; // seconds of history in the sparklines
+const HISTORY = 90; // samples in the sparklines: one a second while busy, one per 5 s when quiet
 
 interface Sample {
   t: number;
@@ -17,7 +17,7 @@ interface Sample {
 export function OpsPage() {
   const queryClient = useQueryClient();
   const { data: event } = useEvent();
-  const { data: stats } = useStats(event?.id, 1000);
+  const { data: stats } = useStats(event?.id, opsPollMs);
   const [history, setHistory] = useState<Sample[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -40,13 +40,14 @@ export function OpsPage() {
     );
   }, [stats]);
 
-  async function run(action: () => Promise<unknown>, done: string) {
+  async function run<T>(action: () => Promise<T>, done: string | ((result: T) => string)) {
     setBusy(true);
     setMessage(null);
     try {
-      await action();
-      setMessage(done);
-      if (done.startsWith('Reset')) setHistory([]);
+      const result = await action();
+      const text = typeof done === 'string' ? done : done(result);
+      setMessage(text);
+      if (text.startsWith('Reset')) setHistory([]);
       await queryClient.invalidateQueries();
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : 'That didn’t work. Try again.');
@@ -61,6 +62,8 @@ export function OpsPage() {
   const admitRate = rate(history, 'admitted');
   const sellRate = rate(history, 'sold');
   const canReset = sales.ticketsSold >= sales.capacity * 0.9;
+  // The live demo caps crowds to stay inside its free Redis quota: offer what it allows.
+  const crowdSizes = [...new Set([500, 2000].map((n) => Math.min(n, stats.simulator.maxBots)))];
 
   return (
     <>
@@ -70,20 +73,21 @@ export function OpsPage() {
           <p>Real numbers from the API, refreshed every second. Release a crowd and watch the system hold up.</p>
         </div>
         <div className="ops-actions">
-          <button
-            className="btn btn-primary"
-            disabled={busy || !stats.simulator.enabled}
-            onClick={() => run(() => api.simulate(event.id, 500), '500 buyers joined the queue.')}
-          >
-            Release 500 buyers
-          </button>
-          <button
-            className="btn btn-quiet"
-            disabled={busy || !stats.simulator.enabled}
-            onClick={() => run(() => api.simulate(event.id, 2000), '2,000 buyers joined the queue.')}
-          >
-            Release 2,000
-          </button>
+          {crowdSizes.map((size, i) => (
+            <button
+              key={size}
+              className={i === 0 ? 'btn btn-primary' : 'btn btn-quiet'}
+              disabled={busy || !stats.simulator.enabled}
+              onClick={() =>
+                run(
+                  () => api.simulate(event.id, size),
+                  (r) => `${r.spawned.toLocaleString()} buyers joined the queue.`,
+                )
+              }
+            >
+              {i === 0 ? `Release ${size.toLocaleString()} buyers` : `Release ${size.toLocaleString()}`}
+            </button>
+          ))}
           <button
             className="btn btn-quiet"
             disabled={busy || !canReset}

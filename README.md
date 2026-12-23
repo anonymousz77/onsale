@@ -57,8 +57,7 @@ flowchart LR
       H[Seat holds<br/>keys with TTL]
       S[Sold set]
     end
-    L[Admitter<br/>leader-elected] -->|N per second| Q
-    Q --> A
+    Q -->|N per second,<br/>admitted by the polls themselves| A
     B -->|hold seats| H
     B -->|pay| C[Checkout]
     C -->|1 claim key| I[(Idempotency keys)]
@@ -68,12 +67,15 @@ flowchart LR
     C -->|4 mark sold| S
 ```
 
-**1. Waiting room.** Buyers join a Redis sorted set scored by arrival time. A single
-admitter (elected with a Redis lock, so any number of API instances can run) moves up to
-`ADMIT_RATE_PER_SEC` buyers per second into a bounded active set. Everything downstream
-is sized for `MAX_ACTIVE_SESSIONS`, not for total demand. Polling doubles as a
-heartbeat: people who close the tab are skipped rather than admitted, and an admitted
-buyer who never picks up their pass loses the slot after 30 seconds.
+**1. Waiting room.** Buyers join a Redis sorted set scored by arrival time and get a
+signed queue token, so nobody can pick or borrow someone else's place. There is no
+background admitter: every queue poll runs one Lua script that, once per second per
+event, moves up to `ADMIT_RATE_PER_SEC` buyers into a bounded active set. Any number of
+API instances, including serverless ones, can serve polls without double-admitting, and
+an idle site costs nothing. Everything downstream is sized for `MAX_ACTIVE_SESSIONS`,
+not for total demand. Polling doubles as a heartbeat: people who close the tab are
+skipped rather than admitted, and an admitted buyer who never picks up their pass loses
+the slot after 30 seconds.
 
 **2. Seat holds.** A Lua script checks every requested seat and takes all of them, or
 none, in one atomic step. Holds are keys with a TTL, so abandoned carts release
@@ -115,24 +117,25 @@ exactly the behaviour worth testing:
 - A payment that succeeds but whose response is lost: the order stays `pending`,
   retries get `409` instead of a second charge, the reconciler settles it, and the
   retry then replays `201`.
-- Waiting-room fairness, capacity limits, ghost skipping, claim windows, and that only
-  one of three competing admitters ever admits.
+- Waiting-room fairness, capacity limits, ghost skipping, claim windows, and that 50
+  concurrent polls inside one tick admit exactly one batch.
 - A late status change (a reconciler racing a checkout) never undoes a paid order, a
   payment still `processing` at the bank keeps its order pending instead of failing it,
   and a stuck order is settled even when nobody is using the site.
 
 ```bash
-npm test          # 57 API integration tests + 8 web unit tests
+npm test          # 80 API integration tests + 10 web unit tests
 ```
 
 ## Try it
 
-A live demo of this version is on its way (Vercel). Until then, the original project's
-demo is at [onsalerender.netlify.app](https://onsalerender.netlify.app). Deployment notes
-are in [DEPLOY.md](DEPLOY.md).
+Live demo: **[onsale-live.vercel.app](https://onsale-live.vercel.app)** (API docs at
+[onsale-api.vercel.app/docs](https://onsale-api.vercel.app/docs)). It runs on free plans
+(Vercel, Neon, Upstash); [DEPLOY.md](DEPLOY.md) explains the setup and its limits.
 
-Open the **Live ops** page, release 500 simulated buyers, then join the queue yourself
-and compete with them for seats. The test cards cover a decline and a slow network, so
+Open the **Live ops** page, release 300 simulated buyers, then join the queue yourself
+and compete with them for seats. To stay inside the free Redis quota the crowd can be
+released once a day. The test cards cover a decline and a slow network, so
 you can double-click Pay and watch it charge once.
 
 | | |
@@ -191,13 +194,35 @@ Work on top of the original project, newest last. Each item is its own commit wi
 - **Maintenance on quiet sites:** settling stuck orders and purging old keys used to
   stop whenever there was no buyer traffic. It now runs whenever stale orders exist.
 - **Timeouts everywhere:** Postgres connect, statement and idle-in-transaction
-  timeouts (set after connecting, so they also work behind a connection pooler), Redis
+  timeouts (set per connection, or on the database role behind a transaction pooler), Redis
   command and connect timeouts, Stripe request timeout and retries, and a shutdown
   deadline, all configurable. Shutdown drains HTTP requests while background work stops,
   and a charged order is retried briefly before it is left to the reconciler.
 - **Windows and concurrent boots:** `npm run migrate` and `npm run seed` silently did
   nothing on Windows; they now run (and read `.env` like the server). Seeding is one
   transaction with `ON CONFLICT`, so instances booting together create one event.
+- **Signed queue tickets:** the server picks every queue session id and hands it back
+  inside a signed, event-scoped queue token. Before, a client could choose any session
+  id and poll, rejoin or steal a place under it.
+- **Safe defaults:** demo features (crowd simulator, visitor resets) are off unless
+  `DEMO_MODE=true`; the token secret is required outside development; `/metrics` needs
+  a token; admin checks compare in constant time; security headers on the API (helmet)
+  and the web app (a strict Content-Security-Policy).
+- **Unknown events and bounded caches:** an unknown event id is a 404 before anything is
+  cached or written to Redis, and every in-memory cache has a size limit.
+- **Cheap polling:** `/stats` is one shared snapshot per second and cached at the CDN;
+  the landing page polls every 5 s, and Live ops every second only while something is
+  happening.
+- **Dependencies:** upgraded past every known advisory, audited in CI, kept current by
+  Dependabot. Node 22 is required.
+- **Serverless-ready:** admission runs inside queue requests instead of a
+  leader-elected loop; maintenance is started by traffic (in `waitUntil`) and by an
+  hourly GitHub Actions schedule; migrations moved to a release step and the server
+  refuses to start on an outdated schema; database timeouts are set on the role so they
+  hold behind a transaction pooler; the crowd simulator is capped per run and per day.
+- **Deployed on Vercel**, with Postgres on Neon and Redis on Upstash, all on free plans. A test boots the
+  compiled app the way Vercel's runtime loads it (one Fastify entry file, no `require()` of
+  ES modules, `listen()` not awaited), after each of those broke the first deploy.
 
 ## Stack
 
@@ -208,13 +233,13 @@ Work on top of the original project, newest last. Each item is its own commit wi
 | Payments | Provider interface with a deterministic mock and Stripe PaymentIntents (test mode only) |
 | Web | React 19, TanStack Query, hand-rolled SVG seat map, no UI kit |
 | Quality | Vitest against real services, k6, GitHub Actions, Prometheus metrics, Grafana |
-| Deploy | Docker, Render (API), Vercel or Netlify (web), Neon, Upstash |
+| Deploy | Vercel (API function and web), Neon, Upstash, GitHub Actions schedule; Docker for self-hosting |
 
 ## Project layout
 
 ```
 apps/api/src
-  queue/       waiting room, admitter (leader election), access passes
+  queue/       waiting room, request-driven admission, queue tokens and access passes
   holds/       atomic seat holds (Lua)
   checkout/    checkout flow, idempotency, pricing, reconciler
   payments/    provider interface, mock and Stripe implementations

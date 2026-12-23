@@ -13,9 +13,14 @@
     "test": "npm run test --workspaces --if-present"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "devDependencies": {
     "concurrently": "^10.0.6"
+  },
+  "overrides": {
+    "@fastify/static": {
+      "content-disposition": "^2.0.1"
+    }
   }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api } from './api';
+import { api, type Stats } from './api';
 
 export const EVENT_SLUG = 'midnight-signal-live';
 
@@ -15,13 +15,24 @@ export function useEvent() {
   });
 }
 
-export function useStats(eventId: string | undefined, intervalMs = 2000) {
+export function useStats(eventId: string | undefined, intervalMs: number | ((stats: Stats | undefined) => number) = 2000) {
   return useQuery({
     queryKey: ['stats', eventId],
     queryFn: () => api.stats(eventId!),
     enabled: !!eventId,
-    refetchInterval: intervalMs,
+    refetchInterval: typeof intervalMs === 'number' ? intervalMs : (query) => intervalMs(query.state.data),
   });
+}
+
+type ActivityStats = { queue: Pick<Stats['queue'], 'waiting' | 'active'>; simulator: Pick<Stats['simulator'], 'activeBots'> };
+
+/**
+ * Live ops refreshes every second while there is something to watch, and every 5 s
+ * otherwise. Each stats rebuild costs Redis commands, which the free tier counts.
+ */
+export function opsPollMs(stats: ActivityStats | undefined): number {
+  if (!stats) return 5000;
+  return stats.queue.waiting > 0 || stats.queue.active > 0 || stats.simulator.activeBots > 0 ? 1000 : 5000;
 }
 
 /** Re-renders every `ms` so countdowns stay live. */

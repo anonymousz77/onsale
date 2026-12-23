@@ -2,8 +2,8 @@ import { loadConfig, type Config } from '../src/config.js';
 import { createPool, type Db } from '../src/db/pool.js';
 import { migrate } from '../src/db/migrate.js';
 import { seedDemo } from '../src/db/seed.js';
-import { createRedis, type Redis } from '../src/lib/redis.js';
-import { createServices, type Services } from '../src/app.js';
+import { createRedis, keys, type Redis } from '../src/lib/redis.js';
+import { createServices, type Services } from '../src/buildApp.js';
 import { resetEvent } from '../src/events/reset.js';
 import type { PaymentProvider } from '../src/payments/provider.js';
 import { MockPaymentProvider } from '../src/payments/provider.js';
@@ -30,7 +30,7 @@ export async function setup(overrides: Partial<Record<keyof Config, string>> = {
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DB_URL,
     REDIS_URL: TEST_REDIS_URL,
-    ENABLE_SIMULATOR: 'false',
+    DEMO_MODE: 'false',
     ...overrides,
   });
   await ensureDatabase(TEST_DB_URL);
@@ -60,7 +60,13 @@ export async function reset(ctx: TestContext): Promise<void> {
 /** Admit a session straight into the active set (skips the queue for tests that don't care about it). */
 export async function admitDirectly(ctx: TestContext, session: string): Promise<void> {
   await ctx.services.room.join(ctx.eventId, session);
-  await ctx.services.room.admit(ctx.eventId, 100_000);
+  await admitNow(ctx);
+}
+
+/** Make the next admission tick due now, then run it (tests don't wait for the clock). */
+export async function admitNow(ctx: TestContext): Promise<string[]> {
+  await ctx.redis.del(keys.lastAdmitAt(ctx.eventId));
+  return ctx.services.room.admit(ctx.eventId);
 }
 
 export async function firstSeats(ctx: TestContext, n: number, offset = 0): Promise<string[]> {

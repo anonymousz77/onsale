@@ -7,6 +7,9 @@ import { Redis } from 'ioredis';
  */
 export const keys = {
   waiting: (e: string) => `q:{${e}}:waiting`,
+  lastAdmitAt: (e: string) => `q:{${e}}:lastAdmitAt`,
+  /** The running crowd: "<runId> <bots left>". Under q:{e}: so a reset clears it. */
+  crowd: (e: string) => `q:{${e}}:crowd`,
   active: (e: string) => `q:{${e}}:active`,
   stats: (e: string) => `q:{${e}}:stats`,
   claimed: (e: string) => `q:{${e}}:claimed`,
@@ -15,9 +18,12 @@ export const keys = {
   sessionHolds: (e: string, session: string) => `holds:{${e}}:${session}`,
   sold: (e: string) => `sold:{${e}}`,
   soldLoaded: (e: string) => `sold:{${e}}:loaded`,
-  admitterLock: () => 'lock:admitter',
   maintenanceLock: () => 'lock:maintenance',
   purgeGate: () => 'maint:purge',
+  /** Set when traffic last kicked off maintenance; at most one trigger per 30 s across instances. */
+  maintenanceTrigger: () => 'maint:trigger',
+  simulatorCooldown: () => 'sim:{gate}:cooldown',
+  simulatorRuns: (day: string) => `sim:{gate}:runs:${day}`,
 };
 
 /**

@@ -6,10 +6,13 @@ import { keys } from '../lib/redis.js';
  * Virtual waiting room.
  *
  * Model: a FIFO queue (sorted set scored by join time) feeds a bounded
- * "active" set. A single leader process admits up to `rate` sessions per tick,
- * never exceeding `maxActive` concurrent shoppers. Admission is what protects
- * the seat-hold and payment paths from a thundering herd; those paths can then
- * be sized for `maxActive`, not for total demand.
+ * "active" set, admitting `rate` sessions per second and never more than
+ * `maxActive` concurrent shoppers. Admission is what protects the seat-hold and
+ * payment paths from a thundering herd; those paths can then be sized for
+ * `maxActive`, not for total demand.
+ *
+ * Admission is request-driven (ADR 0005): queue joins and polls call `admit()`,
+ * and the script itself decides whether a tick is due. No leader, no loop.
  */
 
 // Admit atomically: expire stale active sessions, compute free capacity, then pop
@@ -18,14 +21,26 @@ import { keys } from '../lib/redis.js';
 // Admitted sessions get a short *claim* window; it becomes the full access window
 // only once the buyer actually polls and picks up their pass. Admission also clears
 // any earlier claim, so a buyer who left and rejoined gets a fresh claim, not a stale one.
-// KEYS: waiting, active, stats, claimed
-// ARGV: nowMs, batch, maxActive, claimWindowMs, heartbeatKeyPrefix
+//
+// Ticks: the script admits only when at least one tick has passed since the last batch
+// (any number of concurrent callers inside one tick admit exactly one batch). The batch
+// is rate × elapsed, with elapsed capped so a quiet spell can't release a flood at once.
+// KEYS: waiting, active, stats, claimed, lastAdmitAt
+// ARGV: nowMs, ratePerSec, maxActive, claimWindowMs, heartbeatKeyPrefix, tickMs, maxCatchUpMs, lastAdmitTtlMs
 const ADMIT_LUA = `
 local now = tonumber(ARGV[1])
-local batch = tonumber(ARGV[2])
+local rate = tonumber(ARGV[2])
 local maxActive = tonumber(ARGV[3])
 local claimMs = tonumber(ARGV[4])
 local hbPrefix = ARGV[5]
+local tickMs = tonumber(ARGV[6])
+local last = tonumber(redis.call('GET', KEYS[5]))
+local elapsed = tickMs
+if last then elapsed = now - last end
+if elapsed < tickMs then return {} end
+elapsed = math.min(elapsed, tonumber(ARGV[7]))
+redis.call('SET', KEYS[5], ARGV[1], 'PX', ARGV[8])
+local batch = math.max(1, math.floor(rate * elapsed / 1000))
 redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
 local free = maxActive - redis.call('ZCARD', KEYS[2])
 local want = math.min(batch, free)
@@ -100,7 +115,14 @@ export interface WaitingRoomOptions {
   claimWindowSec?: number;
   /** A waiting session that stops polling for this long is considered gone. */
   heartbeatSec?: number;
+  /** Called with the number admitted whenever a batch admits anyone. */
+  onAdmitted?: (eventId: string, count: number) => void;
 }
+
+/** Admission happens at most once per tick per event. */
+export const ADMIT_TICK_MS = 1000;
+/** After a quiet spell, admit at most this much time's worth of buyers in one batch. */
+export const ADMIT_MAX_CATCH_UP_MS = 5000;
 
 export class WaitingRoom {
   private readonly claimWindowMs: number;
@@ -169,22 +191,31 @@ export class WaitingRoom {
     };
   }
 
-  /** One admission step. Called by the leader roughly every `tickMs`. */
-  async admit(eventId: string, tickMs = 1000, now = Date.now()): Promise<string[]> {
-    const batch = Math.max(1, Math.floor((this.opts.admitRatePerSec * tickMs) / 1000));
-    return (await this.redis.eval(
+  /**
+   * Admit the next batch if a tick is due, otherwise do nothing. Safe to call on every
+   * request from any number of instances: the tick check, the batch and the capacity
+   * limit are one atomic script.
+   */
+  async admit(eventId: string, now = Date.now()): Promise<string[]> {
+    const admitted = (await this.redis.eval(
       ADMIT_LUA,
-      4,
+      5,
       keys.waiting(eventId),
       keys.active(eventId),
       keys.stats(eventId),
       keys.claimed(eventId),
+      keys.lastAdmitAt(eventId),
       String(now),
-      String(batch),
+      String(this.opts.admitRatePerSec),
       String(this.opts.maxActive),
       String(this.claimWindowMs),
       keys.heartbeat(eventId, ''),
+      String(ADMIT_TICK_MS),
+      String(ADMIT_MAX_CATCH_UP_MS),
+      String(60 * 60_000),
     )) as string[];
+    if (admitted.length) this.opts.onAdmitted?.(eventId, admitted.length);
+    return admitted;
   }
 
   /** Remove sessions that have given up waiting (e.g. after a sell-out). */

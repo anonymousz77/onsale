@@ -18,10 +18,31 @@ const EnvSchema = z.object({
     .default('redis://localhost:6379'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
 
-  /** HMAC secret for signing waiting-room access tokens. */
-  ACCESS_TOKEN_SECRET: z.string().min(32).default('dev-only-secret-change-me-0123456789abcdef'),
-  /** Shared secret for /admin endpoints (reset demo, etc.). Unset = admin disabled. */
+  /** HMAC secret for signing queue tokens and access passes. Required outside development and test. */
+  ACCESS_TOKEN_SECRET: z.string().min(32).optional(),
+  /** Shared secret for admin actions (reset the onsale at any time). Unset = admin disabled. */
   ADMIN_TOKEN: z.string().min(16).optional(),
+  /** When set, GET /metrics requires it as a Bearer token. */
+  METRICS_TOKEN: z.string().min(16).optional(),
+  /** Bearer token for POST /internal/maintenance (the scheduled GitHub Action). Unset = endpoint refuses everyone. */
+  MAINTENANCE_TOKEN: z.string().min(16).optional(),
+
+  // Settings whose defaults depend on the platform (see platformDefaults below).
+  /** Postgres connections per process. */
+  PG_POOL_MAX: z.coerce.number().int().positive().optional(),
+  /**
+   * 'transaction' when DATABASE_URL goes through a transaction-mode pooler (Supabase on
+   * Vercel): no per-session SET, timeouts come from the database role instead.
+   */
+  DATABASE_POOLER: z.enum(['none', 'transaction']).optional(),
+  /** Background maintenance timer for long-running servers. 0 = off (serverless uses triggers). */
+  MAINTENANCE_INTERVAL_MS: z.coerce.number().int().nonnegative().optional(),
+  /** Most simulated buyers one /simulate call may release. */
+  SIMULATOR_MAX_BOTS: z.coerce.number().int().positive().optional(),
+  /** Minimum seconds between simulator runs across all instances. 0 = no cooldown. */
+  SIMULATOR_COOLDOWN_SEC: z.coerce.number().int().nonnegative().optional(),
+  /** Most simulator runs per UTC day across all instances. 0 = unlimited. */
+  SIMULATOR_RUNS_PER_DAY: z.coerce.number().int().nonnegative().optional(),
 
   /** How many queued sessions are admitted per second. */
   ADMIT_RATE_PER_SEC: z.coerce.number().int().positive().default(25),
@@ -37,15 +58,13 @@ const EnvSchema = z.object({
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).default('mock'),
   STRIPE_SECRET_KEY: z.string().optional(),
 
-  /** Run the admission loop in this process. Disable to run it as a separate worker. */
-  RUN_ADMITTER: z
+  /**
+   * Public demo behaviour: anyone may release simulated buyers, reset a sold-out onsale,
+   * and a sold-out onsale resets itself. Off by default; on only for the live demo.
+   */
+  DEMO_MODE: z
     .enum(['true', 'false'])
-    .default('true')
-    .transform((v) => v === 'true'),
-  /** Allow the public "simulate crowd" endpoint (demo deployments). */
-  ENABLE_SIMULATOR: z
-    .enum(['true', 'false'])
-    .default('true')
+    .default('false')
     .transform((v) => v === 'true'),
   /** Per-IP rate limiting. Disable only for load tests where all traffic comes from one machine. */
   RATE_LIMIT_ENABLED: z
@@ -53,7 +72,22 @@ const EnvSchema = z.object({
     .default('true')
     .transform((v) => v === 'true'),
   /** 'redis' shares limits across instances; 'memory' saves Redis commands on single-instance free-tier deploys. */
-  RATE_LIMIT_STORE: z.enum(['redis', 'memory']).default('redis'),
+  /** 'redis' shares counts across instances; 'memory' (the Vercel default) costs no Redis commands. */
+  RATE_LIMIT_STORE: z.enum(['redis', 'memory']).optional(),
+  /** Requests per client per minute. */
+  RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(300),
+  /**
+   * Addresses of the reverse proxies in front of the API whose X-Forwarded-For to trust:
+   * comma-separated IPs, CIDRs or proxy-addr names (e.g. "loopback, 10.0.0.0/8"). Unset
+   * (default) trusts none, so a client can't pick its own address by sending the header.
+   * (A bare hop count is not offered: it can't verify who sent the header.)
+   */
+  TRUST_PROXY: z.string().trim().min(1).optional(),
+  /**
+   * A header the platform sets to the real client address, used instead of the socket
+   * address. Defaults to Vercel's x-real-ip when running on Vercel; unset elsewhere.
+   */
+  CLIENT_IP_HEADER: z.string().toLowerCase().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   // Timeouts: a slow dependency must fail a request, never hang it (or a shutdown) forever.
@@ -75,7 +109,49 @@ const EnvSchema = z.object({
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
 });
 
-export type Config = z.infer<typeof EnvSchema>;
+const DEV_ONLY_SECRET = 'dev-only-secret-change-me-0123456789abcdef';
+
+type PlatformDefaults = {
+  PG_POOL_MAX: number;
+  DATABASE_POOLER: 'none' | 'transaction';
+  MAINTENANCE_INTERVAL_MS: number;
+  SIMULATOR_MAX_BOTS: number;
+  SIMULATOR_COOLDOWN_SEC: number;
+  SIMULATOR_RUNS_PER_DAY: number;
+  RATE_LIMIT_STORE: 'redis' | 'memory';
+};
+
+/**
+ * On Vercel each function instance is small and short-lived, the database is reached
+ * through Supabase's transaction pooler, and Redis is Upstash's free tier (500K commands
+ * a month; a 300-buyer simulator run costs about 11.5K). Elsewhere: one long-running server.
+ */
+function platformDefaults(onVercel: boolean): PlatformDefaults {
+  return onVercel
+    ? {
+        PG_POOL_MAX: 3,
+        DATABASE_POOLER: 'transaction',
+        MAINTENANCE_INTERVAL_MS: 0,
+        SIMULATOR_MAX_BOTS: 300,
+        SIMULATOR_COOLDOWN_SEC: 300,
+        SIMULATOR_RUNS_PER_DAY: 1,
+        // A Redis-backed limiter bills several commands on every request.
+        RATE_LIMIT_STORE: 'memory',
+      }
+    : {
+        PG_POOL_MAX: 10,
+        DATABASE_POOLER: 'none',
+        MAINTENANCE_INTERVAL_MS: 30_000,
+        SIMULATOR_MAX_BOTS: 2000,
+        SIMULATOR_COOLDOWN_SEC: 0,
+        SIMULATOR_RUNS_PER_DAY: 0,
+        RATE_LIMIT_STORE: 'redis',
+      };
+}
+
+export type Config = Omit<z.infer<typeof EnvSchema>, 'ACCESS_TOKEN_SECRET' | keyof PlatformDefaults> & {
+  ACCESS_TOKEN_SECRET: string;
+} & PlatformDefaults;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = EnvSchema.safeParse(env);
@@ -83,9 +159,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
   }
-  const cfg = parsed.data;
-  if (cfg.NODE_ENV === 'production' && cfg.ACCESS_TOKEN_SECRET.startsWith('dev-only')) {
-    throw new Error('ACCESS_TOKEN_SECRET must be set in production');
+  const parsedCfg = parsed.data;
+  const localOnly = parsedCfg.NODE_ENV === 'development' || parsedCfg.NODE_ENV === 'test';
+  if (!parsedCfg.ACCESS_TOKEN_SECRET && !localOnly) {
+    throw new Error('ACCESS_TOKEN_SECRET must be set (at least 32 characters) outside development and test');
+  }
+  const defaults = platformDefaults(env.VERCEL === '1');
+  const cfg: Config = {
+    ...parsedCfg,
+    ACCESS_TOKEN_SECRET: parsedCfg.ACCESS_TOKEN_SECRET ?? DEV_ONLY_SECRET,
+    PG_POOL_MAX: parsedCfg.PG_POOL_MAX ?? defaults.PG_POOL_MAX,
+    DATABASE_POOLER: parsedCfg.DATABASE_POOLER ?? defaults.DATABASE_POOLER,
+    MAINTENANCE_INTERVAL_MS: parsedCfg.MAINTENANCE_INTERVAL_MS ?? defaults.MAINTENANCE_INTERVAL_MS,
+    SIMULATOR_MAX_BOTS: parsedCfg.SIMULATOR_MAX_BOTS ?? defaults.SIMULATOR_MAX_BOTS,
+    SIMULATOR_COOLDOWN_SEC: parsedCfg.SIMULATOR_COOLDOWN_SEC ?? defaults.SIMULATOR_COOLDOWN_SEC,
+    SIMULATOR_RUNS_PER_DAY: parsedCfg.SIMULATOR_RUNS_PER_DAY ?? defaults.SIMULATOR_RUNS_PER_DAY,
+    RATE_LIMIT_STORE: parsedCfg.RATE_LIMIT_STORE ?? defaults.RATE_LIMIT_STORE,
+  };
+  if (!cfg.CLIENT_IP_HEADER && env.VERCEL === '1') cfg.CLIENT_IP_HEADER = 'x-real-ip';
+  if (!localOnly && cfg.ACCESS_TOKEN_SECRET === DEV_ONLY_SECRET) {
+    throw new Error('ACCESS_TOKEN_SECRET must be set to a real secret outside development and test');
   }
   if (cfg.PAYMENT_PROVIDER === 'stripe' && !cfg.STRIPE_SECRET_KEY) {
     throw new Error('STRIPE_SECRET_KEY is required when PAYMENT_PROVIDER=stripe');

@@ -16,6 +16,39 @@ describe('config', () => {
     expect(message).not.toContain(secret);
   });
 
+  it('refuses to start in production without ACCESS_TOKEN_SECRET', () => {
+    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/ACCESS_TOKEN_SECRET/);
+    expect(loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64) }).ACCESS_TOKEN_SECRET).toHaveLength(64);
+  });
+
+  it('sizes itself for Vercel: small pool, transaction pooler, capped simulator, no maintenance timer', () => {
+    const vercel = loadConfig({ VERCEL: '1', NODE_ENV: 'test' });
+    expect(vercel).toMatchObject({
+      PG_POOL_MAX: 3,
+      DATABASE_POOLER: 'transaction',
+      SIMULATOR_MAX_BOTS: 300,
+      SIMULATOR_COOLDOWN_SEC: 300,
+      SIMULATOR_RUNS_PER_DAY: 1,
+      MAINTENANCE_INTERVAL_MS: 0,
+      RATE_LIMIT_STORE: 'memory',
+    });
+    const node = loadConfig({ NODE_ENV: 'test' });
+    expect(node).toMatchObject({
+      PG_POOL_MAX: 10,
+      DATABASE_POOLER: 'none',
+      SIMULATOR_MAX_BOTS: 2000,
+      SIMULATOR_COOLDOWN_SEC: 0,
+      SIMULATOR_RUNS_PER_DAY: 0,
+      MAINTENANCE_INTERVAL_MS: 30_000,
+      RATE_LIMIT_STORE: 'redis',
+    });
+    // Explicit settings win over the platform defaults.
+    expect(loadConfig({ VERCEL: '1', NODE_ENV: 'test', PG_POOL_MAX: '5', SIMULATOR_RUNS_PER_DAY: '4' })).toMatchObject({
+      PG_POOL_MAX: 5,
+      SIMULATOR_RUNS_PER_DAY: 4,
+    });
+  });
+
   it('accepts redis:// and rediss:// URLs', () => {
     expect(loadConfig({ REDIS_URL: 'rediss://default:pw@host.upstash.io:6379' }).REDIS_URL).toMatch(/^rediss:/);
     expect(loadConfig({ REDIS_URL: 'redis://localhost:6379/2' }).REDIS_URL).toBe('redis://localhost:6379/2');

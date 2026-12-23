@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { createRedis } from '../src/lib/redis.js';
-import { reset, setup, type TestContext } from './helpers.js';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../src/buildApp.js';
+import { createRedis, keys } from '../src/lib/redis.js';
+import { loadConfig } from '../src/config.js';
+import { admitNow, reset, setup, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
 let app: FastifyInstance;
@@ -18,19 +19,107 @@ afterAll(async () => {
 });
 beforeEach(() => reset(ctx));
 
-async function enterStore(): Promise<{ sessionId: string; token: string }> {
+async function enterStore(): Promise<{ queueToken: string; token: string }> {
   const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
   expect(join.statusCode).toBe(200);
-  const { sessionId, state } = join.json();
-  expect(state).toBe('waiting');
-  await ctx.services.room.admit(ctx.eventId, 1000);
-  const status = await app.inject({ url: `/events/${ctx.eventId}/queue/${sessionId}` });
+  const { queueToken } = join.json();
+  await admitNow(ctx);
+  const status = await app.inject({ url: `/events/${ctx.eventId}/queue/status`, headers: { authorization: `Bearer ${queueToken}` } });
   const body = status.json();
   expect(body.state).toBe('admitted');
-  return { sessionId, token: body.accessToken };
+  return { queueToken, token: body.accessToken };
 }
 
 describe('HTTP API', () => {
+  it('polling the queue admits buyers by itself, with no background loop', async () => {
+    const join = await app.inject({ method: 'POST', url: `/events/${ctx.eventId}/queue`, payload: {} });
+    const { queueToken } = join.json();
+    const status = await app.inject({
+      url: `/events/${ctx.eventId}/queue/status`,
+      headers: { authorization: `Bearer ${queueToken}` },
+    });
+    expect(status.json().state).toBe('admitted');
+  });
+
+  it('50 concurrent /stats calls run the sales query once, and the response is CDN-cacheable', async () => {
+    const spy = vi.spyOn(ctx.services.events, 'salesSummary');
+    try {
+      const responses = await Promise.all(
+        Array.from({ length: 50 }, () => app.inject({ url: `/events/${ctx.eventId}/stats` })),
+      );
+      for (const res of responses) expect(res.statusCode).toBe(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(responses[0]!.headers['cache-control']).toBe('public, s-maxage=1, stale-while-revalidate=2');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('the event response is cacheable at the edge for 30 s', async () => {
+    const res = await app.inject({ url: `/events/${ctx.eventId}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('public, s-maxage=30');
+  });
+
+  it('the sold-set loaded flag expires, and reloading never drops a seat already marked sold', async () => {
+    const { seats } = await ctx.services.events.seats(ctx.eventId);
+    const ttl = await ctx.redis.ttl(keys.soldLoaded(ctx.eventId));
+    expect(ttl).toBeGreaterThan(0);
+    // A sale landing between the Postgres read and the reload must survive it.
+    await ctx.redis.sadd(keys.sold(ctx.eventId), seats[0]!.id);
+    await ctx.redis.del(keys.soldLoaded(ctx.eventId));
+    await ctx.services.events.ensureSoldLoaded(ctx.eventId);
+    expect(await ctx.redis.sismember(keys.sold(ctx.eventId), seats[0]!.id)).toBe(1);
+    expect(await ctx.redis.ttl(keys.sold(ctx.eventId))).toBeGreaterThan(0);
+  });
+
+  it('unknown events get 404 and leave nothing behind in the caches or Redis', async () => {
+    const redisKeysBefore = await ctx.redis.dbsize();
+    const cachedBefore = ctx.services.events.cacheSize() + ctx.services.seatMap.cacheSize();
+    for (let i = 0; i < 10; i++) {
+      const id = randomUUID();
+      for (const path of ['', '/seats', '/availability', '/stats']) {
+        const res = await app.inject({ url: `/events/${id}${path}` });
+        expect(res.statusCode, `GET /events/<random>${path}`).toBe(404);
+      }
+      expect((await app.inject({ method: 'POST', url: `/events/${id}/queue`, payload: {} })).statusCode).toBe(404);
+    }
+    expect(ctx.services.events.cacheSize() + ctx.services.seatMap.cacheSize()).toBe(cachedBefore);
+    expect(await ctx.redis.dbsize()).toBe(redisKeysBefore);
+  });
+
+  it('demo-only endpoints are off unless DEMO_MODE is on: /simulate returns 403 by default', async () => {
+    const defaults = loadConfig({ NODE_ENV: 'test' });
+    const plain = await buildApp({ ...ctx.services, config: { ...ctx.config, ...pickDemoFlags(defaults) } });
+    try {
+      const res = await plain.inject({ method: 'POST', url: `/events/${ctx.eventId}/simulate`, payload: { bots: 5 } });
+      expect(res.statusCode).toBe(403);
+    } finally {
+      await plain.close();
+      ctx.services.simulator.stop();
+    }
+  });
+
+  it('polling the queue without a valid queue token returns 401', async () => {
+    const url = `/events/${ctx.eventId}/queue/status`;
+    expect((await app.inject({ url })).statusCode).toBe(401);
+    expect((await app.inject({ url, headers: { authorization: 'Bearer not-a-real-token' } })).statusCode).toBe(401);
+  });
+
+  it('rate limits by the real client address: forged X-Forwarded-For values share one limit', async () => {
+    const limited = await buildApp({ ...ctx.services, config: { ...ctx.config, RATE_LIMIT_ENABLED: true, RATE_LIMIT_PER_MIN: 5 } });
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const res = await limited.inject({ url: `/events/${ctx.eventId}`, headers: { 'x-forwarded-for': `203.0.113.${i}` } });
+        codes.push(res.statusCode);
+      }
+      expect(codes).toEqual([200, 200, 200, 200, 200, 429]);
+    } finally {
+      await limited.close();
+    }
+  });
+
   it('reports not ready (503) when Redis is down, while /livez stays 200', async () => {
     const deadRedis = createRedis('redis://127.0.0.1:1'); // nothing listens on port 1
     deadRedis.on('error', () => undefined);
@@ -81,7 +170,8 @@ describe('HTTP API', () => {
     expect(seats).toHaveLength(696);
     const avail = (await app.inject({ url: `/events/${ctx.eventId}/availability` })).json();
     expect(avail.states).toBe('a'.repeat(696));
-    expect(avail).toMatchObject({ available: 696, sold: 0, mine: [] });
+    expect(avail).toMatchObject({ available: 696, sold: 0 });
+    expect(avail).not.toHaveProperty('mine'); // per-buyer data needs the access pass (GET /cart)
   });
 
   it('blocks the cart and checkout for sessions that skipped the queue', async () => {
@@ -99,7 +189,7 @@ describe('HTTP API', () => {
   });
 
   it('runs the full journey: queue → admitted → hold → pay → sold', async () => {
-    const { sessionId, token } = await enterStore();
+    const { token } = await enterStore();
     const auth = { authorization: `Bearer ${token}` };
     const seats = (await app.inject({ url: `/events/${ctx.eventId}/seats` })).json().seats.slice(0, 2);
     const seatIds = seats.map((s: { id: string }) => s.id);
@@ -107,9 +197,10 @@ describe('HTTP API', () => {
     const hold = await app.inject({ method: 'PUT', url: `/events/${ctx.eventId}/cart`, headers: auth, payload: { seatIds } });
     expect(hold.statusCode).toBe(200);
 
-    const avail = (await app.inject({ url: `/events/${ctx.eventId}/availability?session=${sessionId}` })).json();
+    const avail = (await app.inject({ url: `/events/${ctx.eventId}/availability` })).json();
     expect(avail.states.slice(0, 2)).toBe('hh');
-    expect([...avail.mine].sort()).toEqual([...seatIds].sort());
+    const cart = (await app.inject({ url: `/events/${ctx.eventId}/cart`, headers: auth })).json();
+    expect([...cart.seatIds].sort()).toEqual([...seatIds].sort());
 
     const missingKey = await app.inject({
       method: 'POST',
@@ -171,3 +262,8 @@ describe('HTTP API', () => {
     expect((await app.inject({ url: '/docs/json' })).json().paths).toHaveProperty('/events/{eventId}/checkout');
   });
 });
+
+/** Whatever flags gate the demo-only endpoints, taken from a config with nothing set. */
+function pickDemoFlags(c: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(c).filter(([k]) => /DEMO|SIMULATOR/.test(k)));
+}
