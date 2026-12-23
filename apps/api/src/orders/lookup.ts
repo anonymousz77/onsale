@@ -72,6 +72,15 @@ export async function lookupOrder(deps: LookupDeps, orderId: string): Promise<Or
   if (order.status === 'paid') {
     tickets = await loadTickets(deps, orderId);
     if (tickets.length < seats.length) {
+      // Orders paid before the outbox existed (migration 002) never got a row: add one.
+      await deps.db.query(
+        `INSERT INTO outbox (topic, aggregate_id, payload)
+         SELECT 'order.paid', o.id, json_build_object('orderId', o.id, 'eventId', o.event_id)
+           FROM orders o
+          WHERE o.id = $1 AND o.status = 'paid'
+            AND NOT EXISTS (SELECT 1 FROM outbox WHERE aggregate_id = o.id AND topic = 'order.paid')`,
+        [orderId],
+      );
       await deps.outbox.drain({ aggregateId: orderId });
       tickets = await loadTickets(deps, orderId);
     }
