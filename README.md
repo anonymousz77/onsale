@@ -220,7 +220,9 @@ Work on top of the original project, newest last. Each item is its own commit wi
   hourly GitHub Actions schedule; migrations moved to a release step and the server
   refuses to start on an outdated schema; database timeouts are set on the role so they
   hold behind a transaction pooler; the crowd simulator is capped per run and per day.
-- **Deployed on Vercel**, with Postgres on Neon and Redis on Upstash, all on free plans.
+- **Deployed on Vercel**, with Postgres on Neon and Redis on Upstash, all on free plans. A test boots the
+  compiled app the way Vercel's runtime loads it (one Fastify entry file, no `require()` of
+  ES modules, `listen()` not awaited), after each of those broke the first deploy.
 
 ## Stack
 
