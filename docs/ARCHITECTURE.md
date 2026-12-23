@@ -7,7 +7,7 @@ design would change for a production onsale.
 
 | Store | Holds | Why there |
 | --- | --- | --- |
-| **Postgres** | Events, seats, orders, order seats, idempotency keys | System of record. Anything involving money, and the final answer on who owns a seat. |
+| **Postgres** | Events, seats, users, orders, order seats, payments, tickets, per-person purchase totals, idempotency keys, the outbox | System of record. Anything involving money, and the final answer on who owns a seat and how many seats a person has bought. |
 | **Redis** | Queue, active shoppers, heartbeats, seat holds, sold-seat set | Fast, expiring, high-churn state. All of it can be rebuilt or safely lost. |
 
 Redis is never the only thing standing between a buyer and a double sale. If Redis
@@ -44,11 +44,14 @@ the waiting room: at most `MAX_ACTIVE_SESSIONS` people can be in it at once.
 
 ## Waiting room
 
+- **One place per person.** Joining needs a user token (a guest is created on the first
+  click, see Accounts below), and the queue session id is the user id. Every tab a person
+  opens gets the same place, and a second account is the only way to stand in line twice.
 - **Queue ticket.** Joining returns a signed queue token (HS256, scoped to one event)
-  holding a session id the server picked. Polls and rejoins present it as a Bearer
-  token, so nobody can choose, guess or borrow another buyer's place.
-- **Ordering.** A sorted set scored by arrival time. Rejoining with your queue token is
-  idempotent and keeps your place.
+  holding that id. Polls present it as a Bearer token, so nobody can borrow another
+  buyer's place.
+- **Ordering.** A sorted set scored by arrival time. Joining again is idempotent and
+  keeps your place.
 - **Admission.** There is no background loop. Every join and queue poll calls one Lua
   script that admits a batch only if a 1 s tick is due (a `lastAdmitAt` key per event),
   so concurrent instances can't double-admit and an idle site spends nothing. After a
@@ -98,9 +101,42 @@ The idempotency record has three states: absent, `in_progress`, `completed`.
 The request hash covers what the client sent (event, seats, payment method), not server
 state, so a retry after success still matches.
 
-The next step for payments (a `payments` table, one audited status-change function,
-Stripe webhooks, an outbox and signed tickets) is designed in
-[design/payments.md](design/payments.md).
+Payments (a `payments` table, one audited status-change function, Stripe webhooks, an
+outbox and signed tickets) are described in [design/payments.md](design/payments.md).
+
+## Accounts
+
+Designed in [design/accounts.md](design/accounts.md); see [ADR 8](adr/0008-built-in-accounts-and-a-postgres-purchase-limit.md).
+
+- **Guests cost nothing.** `POST /auth/guest` signs a random uuid into an access token
+  (15 minutes) and a refresh token (30 days) and touches no database. The `users` row is
+  written on the guest's first order.
+- **Accounts** are built in: email and password (scrypt), Ed25519-signed tokens checked
+  statelessly on every request, and a `token_version` that "sign out everywhere" bumps.
+  Signing up upgrades the guest in place, keeping their id, their place in line and
+  their orders; signing in to an existing account moves the guest's orders across.
+- **Orders belong to a user.** `GET /me/orders` lists them, and `GET /orders/:id` opens
+  for the order token saved at checkout or for the owner's user token.
+- **Failed sign-ins** are counted per email and IP in Redis: five within 15 minutes and
+  that pair is locked out until the window passes.
+- **Admins** can reset the onsale and start the crowd simulator outside the demo. The
+  role is read from Postgres on every call and the password is required again, so a
+  stolen access token alone can't wipe sales. `ADMIN_TOKEN` still works for scripts.
+
+## The 8-seat limit
+
+At most 8 seats per person per event, enforced by Postgres, not by the client:
+
+- Checkout's transaction first upserts the buyer's row in `event_purchase_totals`, adding
+  the order's seats. The row lock makes two orders by one person run one after the other,
+  and the `CHECK (seats BETWEEN 0 AND 8)` refuses the one that would pass the limit with
+  `409 limit_reached` and how many are left. No payment is attempted.
+- A failed order gives its seats back inside the same guarded status change that frees
+  its seats, taking the totals lock first so lock order matches checkout.
+- The cart refuses to hold more seats than the allowance, and `GET /cart` returns it, so
+  nobody holds seats they could never pay for.
+- `verify:sales` checks after every load test that nobody has more than 8 paid seats and
+  that every total matches its orders.
 
 ## Pricing
 
@@ -116,6 +152,9 @@ to the order total. `verify:sales` re-prices every paid order after a load test.
 - A `/stats` endpoint that powers the public Live ops page, including an oversell check
   computed in Postgres.
 - Structured logs with request ids; authorization headers are redacted.
+- Sentry for the API and the web app when a DSN is set: unexpected 500s, failed
+  background work and browser crashes, plus 5% of requests traced. Request bodies,
+  cookies and auth headers are never sent.
 
 ## Maintenance
 
@@ -159,11 +198,12 @@ choices:
 - **Pre-onsale randomisation.** People who arrive before the onsale opens would be
   shuffled at open time rather than ordered by arrival, so refreshing at 9:59:59 doesn't
   beat someone who waited patiently since 9:30.
-- **Bot defence.** Proof-of-work or a CAPTCHA at queue entry, device fingerprinting, and
-  per-account purchase limits enforced in Postgres.
+- **Bot defence.** Proof-of-work or a CAPTCHA at queue entry and device fingerprinting.
+  Guests are free to create, so the per-person limit binds accounts and patient people,
+  not a determined bot; verified emails or phone numbers would make it bind harder.
 - **Sharding by event.** Hash tags already keep each event's keys together; a large
   operator would shard Redis by event; request-driven admission already works per event.
-- **Outbox for side effects.** Ticket emails and analytics would go through a
-  transactional outbox written in the same transaction that marks the order paid.
-- **Payment webhooks.** With Stripe, `payment_intent.succeeded` webhooks would settle
-  orders sooner than polling in the reconciler.
+- **More outbox consumers.** Tickets already come from a transactional outbox; ticket
+  emails and analytics would be further consumers of the same rows.
+- **Verified identities.** Email verification and password reset, which the demo skips
+  because it sends no email.

@@ -14,7 +14,8 @@
     "seed": "tsx src/db/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify:sales": "tsx scripts/verify-sales.ts"
+    "verify:sales": "tsx scripts/verify-sales.ts",
+    "grant-admin": "tsx scripts/grant-admin.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.3.1",
@@ -22,6 +23,7 @@
     "@fastify/rate-limit": "^11.2.1",
     "@fastify/swagger": "^9.9.2",
     "@fastify/swagger-ui": "^6.1.2",
+    "@sentry/node": "^11.29.0",
     "@vercel/functions": "^4.0.5",
     "fastify": "^5.12.10",
     "fastify-type-provider-zod": "^7.0.0",

@@ -13,7 +13,7 @@ const LOCK_ID = 727001;
  * migrations/, so the running code never has to read that directory (serverless bundles
  * don't ship it).
  */
-export const SCHEMA_VERSION = '002_payments.sql';
+export const SCHEMA_VERSION = '003_accounts.sql';
 const LOCK_WAIT_MS = 10 * 60_000;
 
 /**

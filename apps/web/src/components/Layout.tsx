@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router';
 import { WarmUpGate } from './WarmUpGate';
+import { AccountMenu } from './AccountMenu';
 
 export const REPO_URL = 'https://github.com/anonymousz77/onsale';
 const UPSTREAM_URL = 'https://github.com/Tariqali13/onsale';
@@ -21,6 +22,7 @@ export function Layout() {
           </NavLink>
           <NavLink to="/ops">Live ops</NavLink>
           <a href={REPO_URL}>Source code</a>
+          <AccountMenu />
         </nav>
       </header>
       <main>

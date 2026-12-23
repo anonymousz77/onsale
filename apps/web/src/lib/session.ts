@@ -1,6 +1,7 @@
 /**
- * Per-tab buyer session. sessionStorage (not localStorage) on purpose: each tab
- * is its own place in line, exactly like a real onsale.
+ * This tab's tokens for the shop (queue token and access pass). The place in line belongs
+ * to the user (see auth.ts), so every tab that joins gets the same one; sessionStorage just
+ * keeps each tab's copy of the tokens to itself.
  */
 export interface BuyerSession {
   eventId: string;
@@ -29,6 +30,17 @@ export function saveSession(s: BuyerSession): void {
     sessionStorage.setItem(KEY, JSON.stringify(s));
   } catch {
     /* storage unavailable (private mode); the session lives in memory for this page */
+  }
+}
+
+/** Forget this tab's shop tokens, whatever event they were for, and return them. */
+export function takeSession(): BuyerSession | null {
+  try {
+    const raw = sessionStorage.getItem(KEY);
+    sessionStorage.removeItem(KEY);
+    return raw ? (JSON.parse(raw) as BuyerSession) : null;
+  } catch {
+    return null;
   }
 }
 

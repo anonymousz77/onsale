@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { redisTls } from '../src/lib/redis.js';
 
-const ticketKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+const newKey = () => generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+const ticketKey = newKey();
+const authKey = newKey();
 
 describe('config', () => {
   it('rejects a pasted redis-cli command without echoing the password', () => {
@@ -22,18 +24,34 @@ describe('config', () => {
   it('refuses to start in production without TICKET_SIGNING_KEY, and makes a throwaway one for development and test', () => {
     expect(() => loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64) })).toThrow(/TICKET_SIGNING_KEY/);
     expect(
-      loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64), TICKET_SIGNING_KEY: ticketKey })
-        .TICKET_SIGNING_KEY,
+      loadConfig({
+        NODE_ENV: 'production',
+        ACCESS_TOKEN_SECRET: 'x'.repeat(64),
+        TICKET_SIGNING_KEY: ticketKey,
+        AUTH_SIGNING_KEY: authKey,
+      }).TICKET_SIGNING_KEY,
     ).toBe(ticketKey);
     const dev = loadConfig({ NODE_ENV: 'test' }).TICKET_SIGNING_KEY;
     expect(dev).toBe(loadConfig({ NODE_ENV: 'test' }).TICKET_SIGNING_KEY); // stable within one process
   });
 
+  it('refuses to start in production without AUTH_SIGNING_KEY, and makes a throwaway one for development and test', () => {
+    const prod = { NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64), TICKET_SIGNING_KEY: ticketKey };
+    expect(() => loadConfig(prod)).toThrow(/AUTH_SIGNING_KEY/);
+    expect(loadConfig({ ...prod, AUTH_SIGNING_KEY: authKey }).AUTH_SIGNING_KEY).toBe(authKey);
+    const dev = loadConfig({ NODE_ENV: 'test' }).AUTH_SIGNING_KEY;
+    expect(dev).not.toBe(loadConfig({ NODE_ENV: 'test' }).TICKET_SIGNING_KEY);
+  });
+
   it('refuses to start in production without ACCESS_TOKEN_SECRET', () => {
     expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/ACCESS_TOKEN_SECRET/);
     expect(
-      loadConfig({ NODE_ENV: 'production', ACCESS_TOKEN_SECRET: 'x'.repeat(64), TICKET_SIGNING_KEY: ticketKey })
-        .ACCESS_TOKEN_SECRET,
+      loadConfig({
+        NODE_ENV: 'production',
+        ACCESS_TOKEN_SECRET: 'x'.repeat(64),
+        TICKET_SIGNING_KEY: ticketKey,
+        AUTH_SIGNING_KEY: authKey,
+      }).ACCESS_TOKEN_SECRET,
     ).toHaveLength(64);
   });
 

@@ -15,7 +15,7 @@ the commit and the insert. Doing it inside the same transaction makes every paym
 on ticket signing, and the transaction can't call out safely. A message queue would be a
 second system to run, pay for and keep consistent with Postgres.
 
-The free Supabase tier is reached through a transaction pooler, so a worker can't hold a
+The free Postgres tier (Neon) is reached through a transaction pooler, so a worker can't hold a
 long transaction or a session lock while it works.
 
 ## Decision

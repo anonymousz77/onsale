@@ -95,6 +95,36 @@ export interface OrderView {
   ticketsFailed: boolean;
 }
 
+export interface User {
+  id: string;
+  email: string | null;
+  guest: boolean;
+  role: 'user' | 'admin';
+}
+
+export interface AuthSession {
+  user: User;
+  userAccessToken: string;
+  accessExpiresAt: number;
+  refreshToken: string;
+}
+
+export interface OrderSummary {
+  orderId: string;
+  eventId: string;
+  status: 'pending' | 'paid' | 'failed';
+  createdAt: string;
+  totalCents: number;
+  seats: { id: string; section: string; row: string; number: number }[];
+  ticketCount: number;
+}
+
+/** Admins send their password again on reset and simulate. */
+export interface AdminProof {
+  token: string;
+  password: string;
+}
+
 export type PaymentMethod = 'pm_card_visa' | 'pm_card_chargeDeclined' | 'pm_card_visa_slow';
 
 export class ApiError extends Error {
@@ -147,15 +177,27 @@ export const api = {
   catalog: (eventId: string) => request<{ seats: CatalogSeat[] }>(`/events/${eventId}/seats`),
   availability: (eventId: string) => request<Availability>(`/events/${eventId}/availability`),
   cart: (eventId: string, token: string) =>
-    request<{ seatIds: string[]; expiresAt: number | null }>(`/events/${eventId}/cart`, { token }),
+    request<{ seatIds: string[]; expiresAt: number | null; remaining: number }>(`/events/${eventId}/cart`, { token }),
   stats: (eventId: string) => request<Stats>(`/events/${eventId}/stats`),
 
-  /** Pass an earlier queue token to rejoin and keep your place. */
-  joinQueue: (eventId: string, queueToken?: string) =>
+  guest: () => request<AuthSession>('/auth/guest', { method: 'POST', body: '{}' }),
+  signup: (email: string, password: string, guestToken?: string) =>
+    request<AuthSession>('/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, guestToken }) }),
+  signin: (email: string, password: string, guestToken?: string) =>
+    request<AuthSession>('/auth/signin', { method: 'POST', body: JSON.stringify({ email, password, guestToken }) }),
+  refresh: (refreshToken: string) =>
+    request<AuthSession>('/auth/refresh', { method: 'POST', body: JSON.stringify({ refreshToken }) }),
+  signoutEverywhere: (userToken: string) =>
+    request<void>('/auth/signout-everywhere', { method: 'POST', body: '{}', token: userToken }),
+  me: (userToken: string) => request<User>('/me', { token: userToken }),
+  myOrders: (userToken: string) => request<{ orders: OrderSummary[] }>('/me/orders', { token: userToken }),
+
+  /** Joining again, from any tab, keeps the same place: the place belongs to the user. */
+  joinQueue: (eventId: string, userToken: string) =>
     request<{ queueToken: string } & QueueStatus>(`/events/${eventId}/queue`, {
       method: 'POST',
       body: '{}',
-      token: queueToken,
+      token: userToken,
     }),
   queueStatus: (eventId: string, queueToken: string) =>
     request<QueueStatus>(`/events/${eventId}/queue/status`, { token: queueToken }),
@@ -178,9 +220,19 @@ export const api = {
       idempotencyKey,
     }),
 
-  simulate: (eventId: string, bots: number) =>
-    request<{ spawned: number }>(`/events/${eventId}/simulate`, { method: 'POST', body: JSON.stringify({ bots }) }),
-  reset: (eventId: string) => request<{ ok: true }>(`/events/${eventId}/reset`, { method: 'POST', body: '{}' }),
+  /** In the demo anyone may; otherwise pass an admin's user token and password. */
+  simulate: (eventId: string, bots: number, admin?: AdminProof) =>
+    request<{ spawned: number }>(`/events/${eventId}/simulate`, {
+      method: 'POST',
+      body: JSON.stringify({ bots, password: admin?.password }),
+      token: admin?.token,
+    }),
+  reset: (eventId: string, admin?: AdminProof) =>
+    request<{ ok: true }>(`/events/${eventId}/reset`, {
+      method: 'POST',
+      body: JSON.stringify({ password: admin?.password }),
+      token: admin?.token,
+    }),
 };
 
 export const money = (cents: number) =>
