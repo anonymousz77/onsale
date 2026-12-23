@@ -47,9 +47,6 @@
 .sx-sum .sx-total { padding-top: 8px; color: var(--text); font-weight: 700; font-size: var(--t-xl); }
 .sx-foot .fb { margin-top: 18px; }
 /* The kit has no look for a button that can't be pressed yet: here it greys out while the seat data is missing. */
-.sx .fb:disabled { cursor: not-allowed; color: var(--text-2); }
-.sx .fb:disabled .fb-cloth { --fold: 0px; background: var(--meter); }
-.sx .fb:disabled .fb-fold { opacity: 0; }
 .sx-fine { margin-top: 12px; font-size: var(--t-sm); color: var(--text-2); }
 .sx-notice { margin-top: 16px; padding: 12px 14px; background: var(--tint); font-weight: 600; line-height: 1.4; outline-offset: 2px; }
 .sx-notice[data-tone='error'] { color: var(--bad); box-shadow: inset 0 0 0 2px currentColor; }
