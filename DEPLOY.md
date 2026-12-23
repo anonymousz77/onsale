@@ -52,6 +52,8 @@ simulator work without a long-running process.
    | `CORS_ORIGIN` | the web URLs, comma-separated |
    | `AUTH_SIGNING_KEY` | Ed25519 key for user tokens (generated like the ticket key below) |
    | `AUTH_GUEST_RATE_PER_MIN` | optional; guests one IP may create per minute (default 20) |
+   | `SENTRY_DSN` | optional; the `onsale-api` Sentry project's DSN. Unset means no error reports |
+   | `SENTRY_TRACES_SAMPLE_RATE` | optional; share of requests traced (default 0.05) |
 
    Generate secrets with `openssl rand -hex 32` and pipe them straight into
    `vercel env add NAME production`, so they never appear in your terminal history. The
@@ -69,9 +71,15 @@ simulator work without a long-running process.
    On Vercel (`VERCEL=1`) these default automatically: `PG_POOL_MAX=3`,
    `DATABASE_POOLER=transaction`, `MAINTENANCE_INTERVAL_MS=0`, `CLIENT_IP_HEADER=x-real-ip`,
    `RATE_LIMIT_STORE=memory` and the simulator caps below. Any of them can be overridden.
-4. **Web environment variable:** `VITE_API_URL=https://onsale-api.vercel.app`. The web
-   app's Content-Security-Policy (`apps/web/vercel.json`) allows only that API origin; change
-   both together.
+4. **Web environment variables:** `VITE_API_URL=https://onsale-api.vercel.app`, and
+   optionally `VITE_SENTRY_DSN` (the `onsale-web` Sentry project's DSN, a public value, so
+   add it with `--type config`). The web
+   app's Content-Security-Policy (`apps/web/vercel.json`) allows only that API origin and
+   Sentry's ingest host; change them together.
+
+   Error reports never include request bodies, cookies or auth headers, so passwords and
+   tokens stay out of Sentry. Web builds ship public source maps (the code is open source),
+   which keeps browser stack traces readable without uploading anything.
 5. **GitHub secrets** for the maintenance workflow: `MAINTENANCE_URL`
    (`https://onsale-api.vercel.app/internal/maintenance`) and `MAINTENANCE_TOKEN`.
 6. **Deploy** with `vercel deploy --prod` from the repository root, once linked to each

@@ -23,6 +23,7 @@ import { EventsRepo } from './events/eventsRepo.js';
 import { SeatMapCache } from './events/seatMapCache.js';
 import { StatsCache } from './events/statsCache.js';
 import { createBackground, type Background } from './lib/background.js';
+import { sentryReporter, type ReportError } from './lib/errorReporting.js';
 import { createMaintenanceTrigger } from './maintenance.js';
 import { IdempotencyStore } from './checkout/idempotency.js';
 import { MockPaymentProvider, StripePaymentProvider, type PaymentProvider } from './payments/provider.js';
@@ -57,6 +58,8 @@ export interface Services {
   outbox: Outbox;
   /** Run work after the response (waitUntil on Vercel). */
   background: Background;
+  /** Unexpected failures go to error monitoring (Sentry when SENTRY_DSN is set). */
+  reportError: ReportError;
   log: CrowdSimulatorLog;
   /** Who a buyer is: guests, accounts and their tokens. */
   auth: AuthProvider;
@@ -105,7 +108,10 @@ export function createServices(
       ? new StripePaymentProvider(config.STRIPE_SECRET_KEY!, undefined, { timeoutMs: 5_000, maxNetworkRetries: 0 })
       : provider);
   const tokens = new AccessTokens(config.ACCESS_TOKEN_SECRET);
-  const background = createBackground(log);
+  // Background failures are caught (never unhandled), so they are reported explicitly.
+  let reportError: ReportError = () => undefined;
+  const background = createBackground(log, (err) => reportError(err, { where: 'background' }));
+  reportError = sentryReporter(background);
   const tickets = new TicketCodes(config.TICKET_SIGNING_KEY);
   const outbox = new Outbox({ db, tickets, background, onParked: () => metrics.outboxParked.inc(), log });
   const simulator = new CrowdSimulator(
@@ -131,6 +137,7 @@ export function createServices(
     tickets,
     outbox,
     background,
+    reportError,
     log,
     auth: new BuiltinAuth({ db, redis, tokens: new UserTokens(config.AUTH_SIGNING_KEY) }),
   };
@@ -265,6 +272,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
       return reply.status(status).send({ error: { code: 'request_error', message: (err as Error).message } });
     }
     req.log.error({ err }, 'unhandled error');
+    services.reportError(err, { method: req.method, route: req.routeOptions.url ?? req.url, requestId: req.id });
     return reply.status(500).send({ error: { code: 'internal_error', message: 'Something went wrong', requestId: req.id } });
   });
 

@@ -1,3 +1,4 @@
+import './instrument.js'; // first, so error monitoring sees everything after it
 import { loadEnvFiles } from './lib/loadEnv.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
