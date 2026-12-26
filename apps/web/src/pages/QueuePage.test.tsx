@@ -98,7 +98,7 @@ describe('QueuePage', { timeout: 20_000 }, () => {
     expect(await screen.findByText('292 seats left')).toBeInTheDocument();
     expect(screen.getByText(/your place is the same in every tab/)).toBeInTheDocument();
     expect(screen.getByText(/Then you have 5 minutes to choose seats/)).toBeInTheDocument();
-    expect(document.title).toBe('38 in line · onsale');
+    await waitFor(() => expect(document.title).toBe('38 in line · onsale'));
   });
 
   it('without 3D, the flat cloth lands at its first height instead of rising from nothing, and moves after that', async () => {
@@ -143,7 +143,7 @@ describe('QueuePage', { timeout: 20_000 }, () => {
     expect(await screen.findByRole('heading', { name: '2 in line' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'It’s your turn' }, { timeout: 10_000 })).toBeInTheDocument();
     expect(JSON.parse(sessionStorage.getItem('onsale.session')!)).toMatchObject({ accessToken: 'pass-1', accessExpiresAt: 123 });
-    expect(document.title).toBe('It’s your turn · onsale');
+    await waitFor(() => expect(document.title).toBe('It’s your turn · onsale'));
     expect(await screen.findByText('Seats page', undefined, { timeout: 10_000 })).toBeInTheDocument();
   });
 
@@ -193,7 +193,7 @@ describe('QueuePage', { timeout: 20_000 }, () => {
     // The number is the last one heard, and says so: in words, and drawn in outline instead of solid.
     expect(screen.getByRole('heading', { name: '38 in line when we last heard' })).toBeInTheDocument();
     expect(document.querySelector('.qu-place')).toHaveAttribute('data-stale');
-    expect(document.title).toBe('Connection lost · onsale');
+    await waitFor(() => expect(document.title).toBe('Connection lost · onsale'));
     expect(screen.queryByText('About 2 seconds')).not.toBeInTheDocument();
   });
 

@@ -79,7 +79,7 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     expect(screen.getByRole('button', { name: 'Start the camera' })).toBeInTheDocument();
     expect(await screen.findByText(/No tickets in this browser yet/, undefined, { timeout: 10_000 })).toBeInTheDocument();
     expect(document.documentElement.dataset.door).toBe('wait');
-    expect(document.title).toBe('The door · onsale');
+    await waitFor(() => expect(document.title).toBe('The door · onsale'));
   });
 
   it('lets a valid ticket in: flag C, green, the seat and the first scan time', async () => {
@@ -93,7 +93,7 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText(`First scan, ${clock(at)}`)).toBeInTheDocument();
     expect(screen.getByText('Flag C means “yes”')).toBeInTheDocument();
     await waitFor(() => expect(document.documentElement.dataset.door).toBe('yes'));
-    expect(document.title).toBe('Come on in · onsale');
+    await waitFor(() => expect(document.title).toBe('Come on in · onsale'));
   });
 
   it('refuses a second scan: flag N, red, the seat and when it was let in', async () => {

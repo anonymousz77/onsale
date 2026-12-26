@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEMO_LAYOUT, demoSeats } from '../../../api/src/db/demoLayout';
@@ -112,7 +112,7 @@ describe('SeatsPage', () => {
     expect(screen.getByText('Nothing picked yet. Choose a seat in the arena, or let us find some.')).toBeInTheDocument();
     const cartCall = calls.find((c) => c.url.endsWith('/cart'))!;
     expect(cartCall.headers.authorization).toBe('Bearer pass-1');
-    expect(document.title).toBe('Choose your seats · onsale');
+    await waitFor(() => expect(document.title).toBe('Choose your seats · onsale'));
   });
 
   it('says the seats are loading where the arena will be, not only to screen readers', async () => {
@@ -142,7 +142,7 @@ describe('SeatsPage', () => {
     expect(put.headers.authorization).toBe('Bearer pass-1');
     await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText('held for you')).toBeInTheDocument();
-    expect(document.title).toBe('Pay for your seats · onsale');
+    await waitFor(() => expect(document.title).toBe('Pay for your seats · onsale'));
   });
 
   it('stops at the allowance the server gives, and says why', async () => {
@@ -195,6 +195,22 @@ describe('SeatsPage', () => {
     expect(loadOrderToken('o-1')).toBe('ot-1');
   });
 
+  it('a heading focus that lands late never takes focus from the answer that arrived first', async () => {
+    // Hold the frames back: the hold's own "focus the heading" frame now runs after the declined card's message.
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    setup({
+      extra: (c) => (c.url.endsWith('/checkout') ? json({ error: { code: 'payment_declined', message: 'Your card was declined.' }, orderId: 'o', status: 'failed' }, 402) : undefined),
+    });
+    await holdTwo();
+    fireEvent.click(screen.getByRole('radio', { name: /Declined card/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
+    const msg = await screen.findByText('Your card was declined. Your seats are still held. Choose another card.');
+    await waitFor(() => expect(msg).toHaveFocus());
+    act(() => frames.splice(0).forEach((f) => f(0)));
+    expect(msg).toHaveFocus();
+  });
+
   it('keeps the seats held after a declined card, and the next card is a new attempt', async () => {
     const { calls } = setup({
       extra: (c) => (c.url.endsWith('/checkout') ? json({ error: { code: 'payment_declined', message: 'Your card was declined.' }, orderId: 'o', status: 'failed' }, 402) : undefined),
@@ -204,7 +220,7 @@ describe('SeatsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
     const msg = await screen.findByText('Your card was declined. Your seats are still held. Choose another card.');
     await waitFor(() => expect(msg).toHaveFocus());
-    expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/n.svg');
+    await waitFor(() => expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/n.svg'));
     fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
     await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/checkout'))).toHaveLength(2));
     const [a, b] = calls.filter((c) => c.url.endsWith('/checkout'));
@@ -227,7 +243,7 @@ describe('SeatsPage', () => {
     await holdTwo();
     fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
     expect(await screen.findByText('Your payment is still being processed. Hold on a moment, then press Pay again.')).toBeInTheDocument();
-    expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/d.svg');
+    await waitFor(() => expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/d.svg'));
   });
 
   it('goes back to choosing when the hold ran out at the till', async () => {
@@ -287,7 +303,7 @@ describe('SeatsPage', () => {
     fail = true;
     expect(await screen.findByText('We can’t see the latest seats. Trying again.', {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Hold this seat/ })).toBeDisabled();
-    expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/f.svg');
+    await waitFor(() => expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/f.svg'));
   });
 
   it('finds two seats together from the empty panel', async () => {

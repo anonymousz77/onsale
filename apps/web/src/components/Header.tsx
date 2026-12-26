@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { whenSettled } from '../lib/settled';
 import { Link } from 'react-router';
 import { Flag } from '../ui/Flag';
 import { SquashSwitch } from '../ui/SquashSwitch';
@@ -14,18 +15,10 @@ const FlagMenu = lazy(() => loadMenus().then((m) => ({ default: m.FlagMenu })));
 const AccountMenu = lazy(() => loadMenus().then((m) => ({ default: m.AccountMenu })));
 const PhoneMenu = lazy(() => loadMenus().then((m) => ({ default: m.PhoneMenu })));
 
-/** True once the browser is idle after the first paint: then the real menus may load. */
+/** True once the page heading has painted and the browser is idle: then the real menus may load. */
 function useIdle() {
   const [idle, setIdle] = useState(false);
-  useEffect(() => {
-    const go = () => setIdle(true);
-    if ('requestIdleCallback' in window) {
-      const id = requestIdleCallback(go, { timeout: 3000 });
-      return () => cancelIdleCallback(id);
-    }
-    const id = setTimeout(go, 1500);
-    return () => clearTimeout(id);
-  }, []);
+  useEffect(() => whenSettled(() => setIdle(true), 3000), []);
   return idle;
 }
 
