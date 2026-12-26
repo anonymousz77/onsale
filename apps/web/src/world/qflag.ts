@@ -32,10 +32,10 @@ export class QFlag {
         uniform float uAspect; varying vec2 vP; varying vec3 vN;
         void main(){
           float l = dot(normalize(vN), normalize(vec3(-0.55, 0.35, 0.76))), w = fwidth(l);
-          vec3 c = mix(vec3(0.961, 0.651, 0.078), vec3(0.980, 0.725, 0.106), smoothstep(0.42 - w, 0.42 + w, l));
-          c = mix(c, vec3(1.0, 0.788, 0.122), smoothstep(0.60 - w, 0.60 + w, l));
+          vec3 c = mix(vec3(0.780, 0.604, 0.294), vec3(0.816, 0.651, 0.353), smoothstep(0.42 - w, 0.42 + w, l));
+          c = mix(c, vec3(0.851, 0.702, 0.416), smoothstep(0.60 - w, 0.60 + w, l));
           float hem = 1.0 - smoothstep(0.026, 0.0275, vP.y);                          // white canvas heading tape
-          c = mix(c, mix(vec3(0.84, 0.91, 0.95), vec3(1.0), smoothstep(0.42 - w, 0.42 + w, l)), hem);
+          c = mix(c, mix(vec3(0.886, 0.894, 0.867), vec3(0.988, 0.980, 0.961), smoothstep(0.42 - w, 0.42 + w, l)), hem);
           gl_FragColor = vec4(c, 1.0);
         }`,
     });

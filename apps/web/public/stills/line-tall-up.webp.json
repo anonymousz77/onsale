@@ -1,4 +1,4 @@
 {
-  "prompt": "Origin: a render of this project's own three.js arena (apps/web/src/world), supplied in design/kit/public and copied unchanged. No stock photo, no image generation. This is the line view, tall crop, house lights up, shown in place of the live arena where WebGL can't run.",
-  "createdAt": "2026-12-24T16:32:18.732Z"
+  "prompt": "Origin: a render of this project's own three.js arena (apps/web/src/world), rendered from the live scene in the site palette. No stock photo, no image generation. This is the line view, tall crop, house lights up, shown in place of the live arena where WebGL can't run.",
+  "createdAt": "2026-12-26T21:01:00.402796Z"
 }

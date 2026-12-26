@@ -11,9 +11,9 @@
 .ln-bone-title { display: block; width: min(820px, 54vw); height: 5.2rem; }
 .ln-bone-when { display: block; width: min(520px, 36vw); height: 1.4rem; }
 
-/* The card is the flag P: a blue border round a white centre. Real flag colours, by night as well as by day. */
+/* The card is the flag P: a petrol border round an ivory centre. The same inks by night as by day. */
 .bp { position: absolute; right: 40px; bottom: 40px; width: 430px; padding: 30px 36px; background: var(--blue); }
-.bp-in { --text: var(--ink); --text-2: var(--ink-2); --edge: var(--ink); --meter: #D3E7F2; --focus: var(--ink); --bad: var(--red-2);
+.bp-in { --text: var(--ink); --text-2: var(--ink-2); --edge: var(--ink); --meter: #D5DFDA; --focus: var(--ink); --bad: var(--red-2);
   display: flow-root; padding: 22px 24px 24px; background: var(--white); color: var(--ink); }
 .bp h2 { font-size: 1.875rem; line-height: 1.05; }
 .bp-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 16px 0 8px; font-weight: 600; max-width: none; }
@@ -32,7 +32,7 @@
 .bp-err { margin-top: 14px; color: var(--red-2); font-weight: 600; outline: 0; }
 .bp-err:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 /* Skeleton: the same box as the real card, so nothing jumps when the numbers land. */
-.bp-bone { display: block; background: #E6F3FA; }
+.bp-bone { display: block; background: #E9EDE8; }
 .bp-bone-h { width: 78%; height: calc(2 * 1.05 * 1.875rem); } /* "Tickets on sale now" takes two lines here */
 .bp-bone-link { display: none; width: 40%; height: 1.1rem; margin-top: 30px; }
 .bp-bone-row { width: 100%; height: 1.1rem; margin-top: 18px; }

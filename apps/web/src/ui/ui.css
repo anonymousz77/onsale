@@ -30,9 +30,9 @@
 .hold { position: relative; overflow: hidden; min-height: 48px; padding: 0 20px; border: 2px solid var(--edge); background: none; color: var(--text); font: 700 var(--t-md)/1.15 var(--body); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .hold-fill { position: absolute; inset: 0; background: var(--yellow); transform: scaleX(0); transform-origin: 0 50%; }
 .hold-label { position: relative; }
-.hold[data-tone='danger'] { border-color: transparent; background: var(--red-2); color: #fff; min-height: 56px; }
+.hold[data-tone='danger'] { border-color: transparent; background: var(--red-2); color: var(--white); min-height: 56px; }
 .hold[data-tone='danger'] .hold-fill { background: var(--red); }
-[data-lights='down'] .hold:not([data-tone='danger']) .hold-fill { background: #3A5BA8; }
+[data-lights='down'] .hold:not([data-tone='danger']) .hold-fill { background: #2F5B5E; }
 
 /* ---- toggle squash ---- */
 .sq { display: inline-flex; align-items: center; gap: 12px; font-weight: 600; cursor: pointer; min-height: 44px; }
@@ -50,7 +50,7 @@
 /* ---- tab pill glide ---- */
 @property --l { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --r { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.gt { position: relative; display: inline-flex; padding: 4px; background: var(--blue-2); color: #fff; }
+.gt { position: relative; display: inline-flex; padding: 4px; background: var(--blue-2); color: var(--white); }
 .gt-tab { display: flex; align-items: center; min-height: 40px; padding: 0 22px 0 18px; border: 0; background: none; color: inherit; font: 700 var(--t-md)/1 var(--body); white-space: nowrap; cursor: pointer; }
 .gt-ind { --l: calc(var(--active-tab-left) * 1); --r: calc(var(--active-tab-left) + var(--active-tab-width)); position: absolute; inset: 0; display: flex; padding: 4px; background: var(--yellow); color: var(--ink); pointer-events: none;
   clip-path: polygon(var(--l) 4px, var(--r) 4px, calc(var(--r) - 9px) 50%, var(--r) calc(100% - 4px), var(--l) calc(100% - 4px)); transition: --l 360ms var(--out), --r 190ms var(--out); }
@@ -73,7 +73,7 @@
 /* ---- origin-aware menu ---- */
 .om-trigger { min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font: 600 var(--t-md)/1 var(--body); cursor: pointer; }
 .om-pos { z-index: 40; }
-.om-pop { min-width: 216px; padding: 8px 0; background: var(--panel); color: var(--text); outline: 0; box-shadow: 0 10px 28px #0B1B3B38; transform-origin: var(--transform-origin); transition: scale 170ms var(--out), opacity 120ms; }
+.om-pop { min-width: 216px; padding: 8px 0; background: var(--panel); color: var(--text); outline: 0; box-shadow: 0 10px 28px #10272B38; transform-origin: var(--transform-origin); transition: scale 170ms var(--out), opacity 120ms; }
 .om-pop[data-starting-style] { scale: 0.86; opacity: 0; }
 .om-pop[data-ending-style] { scale: 0.94; opacity: 0; transition-duration: 100ms; }
 .om-item { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 18px; font-weight: 600; cursor: pointer; outline: 0; }
@@ -86,7 +86,7 @@
 .se-in { position: absolute; top: 0; right: 0; width: min(404px, calc(100vw - 36px)); height: 48px; padding: 0 60px 0 16px; border: 0; background: var(--white); color: var(--ink); font: 500 1rem/1 var(--body); clip-path: inset(0 0 0 100%); visibility: hidden; transition: clip-path 320ms var(--out), visibility 0s 320ms; }
 .se-in::placeholder { color: var(--ink-2); opacity: 1; }
 .se[data-open] .se-in { clip-path: inset(0); visibility: visible; transition: clip-path 320ms var(--out); outline-offset: -3px; }
-.se-list { position: absolute; right: 0; bottom: 56px; width: min(404px, calc(100vw - 36px)); margin: 0; padding: 6px 0; list-style: none; background: var(--white); color: var(--ink); box-shadow: 0 10px 28px #0B1B3B38; }
+.se-list { position: absolute; right: 0; bottom: 56px; width: min(404px, calc(100vw - 36px)); margin: 0; padding: 6px 0; list-style: none; background: var(--white); color: var(--ink); box-shadow: 0 10px 28px #10272B38; }
 .se-list li { display: flex; white-space: nowrap; gap: 8px; align-items: center; min-height: 44px; padding: 0 16px; cursor: pointer; }
 .se-list li b { margin-left: auto; font-variant-numeric: tabular-nums; }
 .se-list li[data-on] { background: var(--yellow); }
@@ -100,8 +100,8 @@
 .ts-fill { background: var(--text); }
 .ts-thumb { width: 26px; height: 26px; background: var(--yellow); box-shadow: inset 0 0 0 2.5px var(--ink); }
 .ts-thumb:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
-.ts-sign { position: absolute; left: 50%; bottom: 36px; min-width: 52px; margin-left: -26px; padding: 2px 8px 3px; background: var(--ink); color: #fff; font: 400 1rem/1.3 var(--display); text-align: center; transform-origin: 50% 150%; }
-[data-lights='down'] .ts-sign { background: #fff; color: var(--ink); }
+.ts-sign { position: absolute; left: 50%; bottom: 36px; min-width: 52px; margin-left: -26px; padding: 2px 8px 3px; background: var(--ink); color: var(--white); font: 400 1rem/1.3 var(--display); text-align: center; transform-origin: 50% 150%; }
+[data-lights='down'] .ts-sign { background: var(--white); color: var(--ink); }
 
 /* ---- skeleton handoff: both layers share one grid cell, so nothing jumps when the real thing lands ---- */
 .sk { display: grid; }
@@ -121,11 +121,11 @@
 .sp { display: block; width: 100%; height: 100%; touch-action: pan-x pan-y pinch-zoom; }
 .sp-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sp-zone { fill: var(--foam); } [data-lights='down'] .sp-zone { fill: var(--night-3); }
-.sp-stage { fill: #16285A; } .sp-word { fill: #fff; font: 400 1.5px/1 var(--display); text-anchor: middle; }
-.sp [data-st] { cursor: pointer; outline: 0; --c: #0A4DA8; } .sp [data-tier='lower'] { --c: #2E7DD1; } .sp [data-tier='upper'] { --c: #74B4E8; } .sp [data-tier='upper'] rect:not(.sp-hit) { stroke: #2E7DD1; stroke-width: 0.07; }
+.sp-stage { fill: var(--deck); } .sp-word { fill: var(--white); font: 400 1.5px/1 var(--display); text-anchor: middle; }
+.sp [data-st] { cursor: pointer; outline: 0; --c: var(--blue); } .sp [data-tier='lower'] { --c: var(--tier-lower); } .sp [data-tier='upper'] { --c: var(--tier-upper); } .sp [data-tier='upper'] rect:not(.sp-hit) { stroke: var(--tier-lower); stroke-width: 0.07; }
 .sp [data-st] rect { fill: var(--c); } .sp [data-st] .sp-hit { fill: transparent; }
 .sp [data-st='sold'] { cursor: default; } .sp [data-st='sold'] circle { fill: var(--ink); } [data-lights='down'] .sp [data-st='sold'] circle { fill: var(--steel); }
-.sp [data-st='theirs'] { cursor: default; } .sp [data-st='theirs'] rect:not(.sp-hit) { fill: #fff; stroke: var(--ink); stroke-width: 0.07; }
+.sp [data-st='theirs'] { cursor: default; } .sp [data-st='theirs'] rect:not(.sp-hit) { fill: var(--white); stroke: var(--ink); stroke-width: 0.07; }
 .sp [data-st='selected'] rect:not(.sp-hit), .sp [data-st='held'] rect:not(.sp-hit) { fill: var(--yellow); }
 .sp-tick { fill: none; stroke: var(--ink); stroke-width: 0.12; } .sp-flag { fill: var(--ink); stroke: var(--ink); stroke-width: 0.05; }
 .sp [data-off] { opacity: 0.22; }
@@ -141,13 +141,13 @@
 
 /* ---- without 3D (or until it has loaded): the same cloth and the same flag, drawn flat ---- */
 /* Full height, moved down out of view with a transform: a changing height would shift the layout on every frame. */
-.cloth-flat { position: fixed; inset: 0; z-index: 0; box-sizing: border-box; border-top: 14px solid #fff; background: var(--yellow); transition: transform 500ms var(--out); }
+.cloth-flat { position: fixed; inset: 0; z-index: 0; box-sizing: border-box; border-top: 14px solid var(--white); background: var(--yellow); transition: transform 500ms var(--out); }
 .mast-flat { position: absolute; left: 8vw; top: 18vh; width: min(32vw, 420px); } .mast-flat svg { width: 100%; height: auto; }
 @media (max-width: 600px) { .mast-flat { position: static; width: 45vw; margin: 0 0 24px; } }
 
 /* ---- ticket: a flag laid flat. It lays itself out by its own width, so the same component works in a phone carousel ---- */
 .tk-box { container-type: inline-size; width: min(640px, 100%); }
-.tk { display: grid; grid-template-columns: 34px minmax(0, 1fr) 212px; min-height: 276px; background: #fff; color: var(--ink); }
+.tk { display: grid; grid-template-columns: 34px minmax(0, 1fr) 212px; min-height: 276px; background: var(--white); color: var(--ink); }
 .tk-head { position: relative; }
 .tk-head i { position: absolute; left: 11px; top: 14px; box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--steel); border-radius: 50%; }
 .tk-head i + i { top: auto; bottom: 14px; }
@@ -157,7 +157,7 @@
 .tk-fly dt { font: 600 0.875rem/1 var(--body); } .tk-fly dd { margin: 5px 0 0; font: 400 1.75rem/1 var(--display); }
 .tk-body { display: flex; flex-direction: column; padding: 18px 20px 16px; }
 .tk h2 { margin: 0; font-size: 1.1875rem; line-height: 1.1; } .tk-say p { margin: 4px 0 0; font-size: 0.875rem; line-height: 1.35; }
-.tk-qr { display: block; box-sizing: border-box; width: 148px; aspect-ratio: 1; margin: auto 0 0 -8px; padding: 0; border: 0; background: #fff; } button.tk-qr { cursor: zoom-in; }
+.tk-qr { display: block; box-sizing: border-box; width: 148px; aspect-ratio: 1; margin: auto 0 0 -8px; padding: 0; border: 0; background: var(--white); } button.tk-qr { cursor: zoom-in; }
 .qr { display: block; width: 100%; height: 100%; }
 .tk-wait { display: grid; place-items: center; margin-left: 0; padding: 12px; background: var(--sky); font-weight: 700; text-align: center; }
 .tk-no { margin: 8px 0 0; font: 500 0.8125rem/1.3 var(--mono); }
@@ -173,7 +173,7 @@
 .sl::before { content: ''; position: absolute; inset: -8px -4px; }        /* 44px to touch, 28px to look at */
 .sl small { font-weight: 500; font-size: 0.875rem; color: var(--text-2); }
 @media (hover: hover) { .sl:hover { background: var(--text); color: var(--panel); } .sl:hover small { color: inherit; } }
-.tip { transform: translate(-50%, calc(-100% - 12px)); padding: 9px 14px 11px; background: var(--ink); color: #fff; font-weight: 700; line-height: 1.35; white-space: nowrap; pointer-events: none; }
+.tip { transform: translate(-50%, calc(-100% - 12px)); padding: 9px 14px 11px; background: var(--ink); color: var(--white); font-weight: 700; line-height: 1.35; white-space: nowrap; pointer-events: none; }
 .tip small { display: block; font-weight: 500; font-size: 0.9375rem; color: var(--mist); }
 .tip::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent; border-bottom: 0; border-top-color: var(--ink); }
 .you { transform: translate(-50%, -100%); padding: 3px 11px 5px; background: var(--yellow); color: var(--ink); font-weight: 700; line-height: 1.3; }
