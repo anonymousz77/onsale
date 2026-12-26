@@ -127,6 +127,24 @@ describe('order lookup', () => {
     expect(await ctx.services.holds.soldCount(ctx.eventId)).toBe(seatIds.length);
   });
 
+  it('settling a stale order on a read issues its tickets in that read, never racing a background worker for them', async () => {
+    // A background worker that claims the order's ticket row and is still busy with it: had the read started one, its own
+    // drain would find the row taken and answer "tickets pending".
+    const kick = vi.spyOn(ctx.services.outbox, 'kick').mockImplementation((id) => {
+      void ctx.db.query(`UPDATE outbox SET available_at = now() + interval '30 seconds', attempts = attempts + 1 WHERE aggregate_id = $1 AND processed_at IS NULL`, [id]);
+    });
+    try {
+      const { orderId, seatIds } = await stalePending(100);
+      const token = await ctx.services.tokens.issueOrder(orderId);
+      const body = (await lookup(orderId, token)).json();
+      expect(body).toMatchObject({ status: 'paid', ticketsPending: false });
+      expect(body.tickets).toHaveLength(seatIds.length);
+      expect(kick).not.toHaveBeenCalled();
+    } finally {
+      kick.mockRestore();
+    }
+  });
+
   it('a recent pending order, or one another request is already settling, is answered as pending without asking the provider', async () => {
     const retrieve = vi.spyOn(ctx.services.payments, 'retrieve');
     try {

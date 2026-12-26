@@ -54,7 +54,9 @@ export async function lookupOrder(deps: LookupDeps, orderId: string): Promise<Or
     if (gate === 'OK') {
       const { rows } = await deps.db.query<{ seat_id: string }>('SELECT seat_id FROM order_seats WHERE order_id = $1', [orderId]);
       // If the provider can't answer now, show the order as still pending rather than fail the page.
-      const settled = await reconcileOrder(deps, { id: orderId, age_sec: order.age_sec, seat_ids: rows.map((r) => r.seat_id) })
+      // Without the outbox: settling would start a background drain, and this read issues the tickets itself just
+      // below. A background drain that claimed the row first would leave this read answering "tickets pending".
+      const settled = await reconcileOrder({ ...deps, outbox: undefined }, { id: orderId, age_sec: order.age_sec, seat_ids: rows.map((r) => r.seat_id) })
         .then(() => true)
         .catch(() => false);
       if (settled) order = await load(deps, orderId);
