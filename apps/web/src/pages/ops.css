@@ -31,7 +31,7 @@
 .op-hoist { justify-content: center; height: 24px; padding: 5px 4px; }
 .op-hoist .flag { height: 14px; }
 .op-row dt, .op-row dd { display: contents; }
-.op-name { overflow: hidden; font-weight: 600; font-size: 0.96875rem; white-space: nowrap; text-overflow: ellipsis; }
+.op-name { overflow: hidden; font-weight: 600; font-size: var(--t-sm); white-space: nowrap; text-overflow: ellipsis; }
 .op-num { font-size: var(--d-sm); line-height: 1; text-align: right; font-variant-numeric: tabular-nums; }
 .op-trend { display: block; width: 86px; height: 22px; }
 .op-trend polyline { fill: none; stroke: var(--trend); stroke-width: 2; stroke-linejoin: round; stroke-linecap: square; vector-effect: non-scaling-stroke; }
