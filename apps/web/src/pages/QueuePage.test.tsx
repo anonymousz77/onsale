@@ -103,18 +103,28 @@ describe('QueuePage', { timeout: 20_000 }, () => {
 
   it('without 3D, the flat cloth lands at its first height instead of rising from nothing, and moves after that', async () => {
     mockApi({ status: [waiting(38)] });
-    const seen: { height: string; still: boolean }[] = [];
+    const seen: { move: string; still: boolean }[] = [];
     const watch = new MutationObserver(() => {
       const c = document.querySelector<HTMLElement>('.cloth-flat');
-      if (c) seen.push({ height: c.style.height, still: c.hasAttribute('data-still') });
+      if (c) seen.push({ move: c.style.transform, still: c.hasAttribute('data-still') });
     });
     watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'data-still'] });
     show();
     await screen.findByRole('heading', { name: '38 in line' }, { timeout: 10_000 });
     await waitFor(() => expect(document.querySelector('.cloth-flat')).not.toHaveAttribute('data-still'));
     watch.disconnect();
-    const first = seen.find((s) => s.height !== '' && s.height !== '0%');
+    const first = seen.find((s) => s.move !== '');
     expect(first).toMatchObject({ still: true });
+  });
+
+  it('moves the flat cloth with a transform, never its height: a changing height shifts the layout on every frame', async () => {
+    mockApi({ status: [waiting(38)] });
+    show();
+    await screen.findByRole('heading', { name: '38 in line' }, { timeout: 10_000 });
+    const cloth = document.querySelector<HTMLElement>('.cloth-flat')!;
+    expect(cloth.style.height).toBe('');
+    // Its white top edge (14px) stays in view even at the bottom, as before.
+    expect(cloth.style.transform).toMatch(/^translateY\(min\(\d+(\.\d+)?%, calc\(100% - 14px\)\)\)$/);
   });
 
   it('keeps one place per person: a tab with a saved queue token polls it instead of joining', async () => {

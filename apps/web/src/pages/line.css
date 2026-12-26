@@ -75,4 +75,4 @@
 /* The last number heard, while the connection is down: drawn in outline, so it doesn't pass for a live one. */
 .qu-place[data-stale] { color: transparent; -webkit-text-stroke: 3px var(--ink); }
 .qu-stale { display: block; margin-top: 8px; font: 700 var(--t-xl)/1.3 var(--body); letter-spacing: 0; }
-.qu .cloth-flat[data-still] { transition: none; }   /* the first height lands at once; only later changes of place move it */
+.qu .cloth-flat[data-still] { transition: none; }   /* the first place lands at once; only later changes of place move it */

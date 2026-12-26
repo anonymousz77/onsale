@@ -14,6 +14,7 @@ import './app.css';
 import { routes } from './routes';
 import { loadMonitoring } from './lib/report';
 import { whenSettled } from './lib/settled';
+import { prefetchLater } from './lib/later';
 import { prefetchEvent } from './lib/hooks';
 
 const queryClient = new QueryClient({
@@ -35,3 +36,5 @@ createRoot(document.getElementById('root')!).render(
 
 // After the page heading has painted: an error before then loads it at once (see report.ts).
 whenSettled(() => void loadMonitoring(), 4000);
+// The queue and seats pages, into the cache without running them, so getting in line is instant.
+whenSettled(prefetchLater, 6000);
