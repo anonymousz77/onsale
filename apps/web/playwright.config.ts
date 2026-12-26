@@ -15,7 +15,7 @@ process.env.E2E_API_URL = API_URL;
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 60_000,
+  timeout: 120_000, // a whole buyer journey with the arena drawn by software WebGL; a throttled laptop needs the room
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,

@@ -1,9 +1,29 @@
 /* Base rules the kit expects (plan, section 6). Before ui.css. */
+/* Fallbacks drawn to the real fonts' widths and heights, so nothing rewraps or moves when Dela Gothic One and Atkinson arrive.
+   Measured in Chrome against the loaded fonts: display is 104.1% of Arial Black, body 99.1% of Arial (400) and 98-100% of Arial Bold (600-700). */
+@font-face { font-family: 'Dela Gothic One Fallback'; src: local('Arial Black'), local('Arial-Black'), local('ArialMT-Black'); size-adjust: 104.1%; ascent-override: 111.43%; descent-override: 27.86%; line-gap-override: 0%; }
+@font-face { font-family: 'Atkinson Fallback'; src: local('Arial'), local('ArialMT'); font-weight: 100 549; size-adjust: 99.12%; ascent-override: 98.87%; descent-override: 32.28%; line-gap-override: 0%; }
+@font-face { font-family: 'Atkinson Fallback'; src: local('Arial Bold'), local('Arial-BoldMT'); font-weight: 550 900; size-adjust: 99%; ascent-override: 98.99%; descent-override: 32.32%; line-gap-override: 0%; }
+:root {
+  --display: 'Dela Gothic One', 'Dela Gothic One Fallback', 'Arial Black', sans-serif;
+  --body: 'Atkinson Hyperlegible Next Variable', 'Atkinson Fallback', Verdana, sans-serif;
+}
 *, ::before, ::after { box-sizing: border-box; }
 body, h1, h2, h3, p, dl, dd, ul, ol, figure { margin: 0; }
 .page { position: relative; z-index: 1; pointer-events: none; }
 .page :is(a, button, input, label, summary, select, textarea, [role='slider'], [role='grid'], [tabindex]), .solid { pointer-events: auto; }
-button, input, select, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; border-radius: 0; }   /* nothing is rounded here but grommets */
+/* On a phone: no grey flash over a tapped control (each one answers on press below), no wait for a second tap, and
+   holding a finger on a control doesn't select its words. Words that are content stay selectable. */
+html { -webkit-tap-highlight-color: transparent; }
+button, a, summary, label, [role='button'], [role='tab'], [role='switch'], [role='radio'] { touch-action: manipulation; }
+button, summary, [role='button'], [role='tab'], [role='switch'], [role='radio'] { -webkit-user-select: none; user-select: none; }
+@media (hover: none) {
+  .btn2:not(:disabled):active, .sl:active, .dr-tk:not(:disabled):active { background: var(--text); color: var(--panel); }
+  .sx-seat[data-st='available']:active { background: var(--blue-2); }
+  .mt-acts .om-trigger:active, .om-trigger:active { background: var(--tint); }
+  :is(.od-link, .bp-watch, .hd-word, .hd-nav > a):active { text-decoration: underline; text-decoration-thickness: 3px; }
+}
 img, svg { display: block; }
 /* Read aloud, never drawn. */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

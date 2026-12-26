@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
-import { api, type EventInfo, type OrderSummary } from '../lib/api';
+import { api, type EventInfo, type OrderSummary, type OrderView } from '../lib/api';
+import { savedOrders } from '../lib/orderTokens';
 import { useAuth, withUser } from '../lib/auth';
 import { useEvent } from '../lib/hooks';
 import { useFly } from '../lib/signal';
@@ -24,6 +25,9 @@ function kindOf(o: OrderSummary): Kind {
   if (o.status === 'failed') return 'problem';
   return o.status === 'paid' && o.ticketCount >= o.seats.length ? 'ready' : 'way';
 }
+/** An order read with its own token, in the shape the account's list uses. */
+const summary = (o: OrderView): OrderSummary => ({ orderId: o.orderId, eventId: o.eventId, status: o.status, createdAt: o.createdAt, totalCents: o.totalCents, seats: o.seats, ticketCount: o.tickets.length });
+
 const LOOK: Record<Kind, { flag: 'C' | 'D' | 'N'; label: string; action: string }> = {
   ready: { flag: 'C', label: 'Ready', action: 'Show tickets' },
   way: { flag: 'D', label: 'On the way', action: 'Open order' },
@@ -47,7 +51,27 @@ export function MyTicketsPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const name = useMemo(() => sectionNamer(event), [event]);
-  const orders = useMemo(() => data?.orders ?? [], [data]);
+  // Orders this browser holds a token for but the account doesn't list (bought as an earlier guest, or opened from a
+  // private link): read each with its own token, once the account's list is in, so nothing is fetched twice.
+  const saved = useMemo(() => savedOrders(), []);
+  const listed = !auth || !!data || !!error;
+  const known = useMemo(() => new Set(data?.orders.map((o) => o.orderId)), [data]);
+  const extra = useQueries({
+    queries: (listed ? saved.filter((o) => !known.has(o.orderId)) : []).map((o) => ({
+      queryKey: ['door-order', o.orderId],
+      queryFn: () => api.order(o.orderId, o.token),
+      retry: false,
+      staleTime: 60_000,
+    })),
+  });
+  const extraOrders = extra.map((r) => r.data).filter((o): o is OrderView => !!o);
+  const extraKey = extraOrders.map((o) => `${o.orderId}:${o.status}:${o.tickets.length}`).join();
+  const orders = useMemo(
+    () => [...(data?.orders ?? []), ...extraOrders.map(summary)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, extraKey],
+  );
+  const extraLoading = extra.some((r) => r.isPending);
   const counts = useMemo(() => {
     const c = { all: orders.length, ready: 0, way: 0, problem: 0 };
     for (const o of orders) c[kindOf(o)]++;
@@ -65,8 +89,8 @@ export function MyTicketsPage() {
   }, [orders, filter, query, name]);
 
   const guest = !auth || auth.user.guest;
-  const loading = !!auth && !data && !error;
-  const empty = !auth || (data && orders.length === 0);
+  const loading = (!!auth && !data && !error) || extraLoading;
+  const empty = !loading && !error && orders.length === 0;
 
   return (
     <section className="mt solid" aria-labelledby="mt-h">
@@ -132,7 +156,7 @@ export function MyTicketsPage() {
 
       {empty && !error && <Empty signedOut={!auth} />}
 
-      {data && orders.length > 0 && shown.length === 0 && (
+      {!loading && orders.length > 0 && shown.length === 0 && (
         <div className="mt-note">
           <p role="status">Nothing matches that.</p>
           <button

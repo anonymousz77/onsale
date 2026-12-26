@@ -40,7 +40,7 @@ const lightsOn = (page: Page, lights: 'up' | 'down') => page.addInitScript((l) =
 
 for (const lights of ['up', 'down'] as const) {
   test(`axe finds nothing serious on any page with the house lights ${lights}`, async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000); // eleven scans, each after the page settles; software WebGL on a slow machine needs the room
     const phone = testInfo.project.name === 'phone';
     await lightsOn(page, lights);
     const { found, scan } = await scanner(page);
@@ -63,7 +63,7 @@ for (const lights of ['up', 'down'] as const) {
     await expect(page.getByRole('heading', { level: 1, name: 'Pay for your seats' })).toBeVisible({ timeout: 20_000 });
     await scan('/seats (paying)');
     const visa = page.getByRole('radio', { name: /Visa/ });
-    if (phone && !(await visa.isVisible())) await page.getByRole('button', { name: /^Show / }).click();
+    if (phone && !(await visa.isVisible())) await page.getByRole('button', { name: 'Cards and details' }).click();
     await visa.click();
     await page.getByRole('button', { name: /^Pay \$/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'You’re going' })).toBeVisible({ timeout: 30_000 });

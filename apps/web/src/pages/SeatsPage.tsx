@@ -546,7 +546,8 @@ export function SeatsPage() {
     return (
       <section className="sx" aria-busy="true">
         <Fly s="H" title="Choose your seats" />
-        <p className="sr" role="status">
+        {/* Seen as well as heard: the arena stays empty until the seats arrive, so it says why. */}
+        <p className="sx-wait" role="status">
           Loading the seats…
         </p>
         <aside className="sx-panel solid sx-bones" aria-hidden>

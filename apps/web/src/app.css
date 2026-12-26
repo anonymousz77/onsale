@@ -18,7 +18,7 @@ input { caret-color: var(--text); }
 .hd::before { left: 14px; } .hd::after { right: 14px; }
 .hd-flag { display: block; margin-right: -16px; padding: 0; border: 0; background: none; cursor: pointer; }
 .hd-hoist { height: 31px; padding: 5px 6px; } .hd-hoist .flag { height: 21px; }
-.hd-word { margin-right: auto; font: 400 1.5rem/1 var(--display); letter-spacing: -0.012em; text-decoration: none; color: var(--text); }
+.hd-word { display: inline-flex; align-items: center; min-height: 44px; margin-right: auto; font: 400 1.5rem/1 var(--display); letter-spacing: -0.012em; text-decoration: none; color: var(--text); }
 .hd-nav { display: flex; align-items: center; gap: 28px; }
 .hd-nav > a { font-weight: 600; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
 @media (hover: hover) { .hd-nav > a:hover, .hd-account:hover { text-decoration: underline; } }
@@ -47,6 +47,7 @@ input { caret-color: var(--text); }
 /* ---- dialogs ---- */
 .dlg-back { position: fixed; inset: 0; z-index: 40; background: #0B1B3B8C; transition: opacity var(--move); }
 .dlg-back[data-starting-style], .dlg-back[data-ending-style] { opacity: 0; }
+.dlg-back[data-closed], .dlg[data-closed] { pointer-events: none; }   /* a closing dialog lets the next click through */
 .dlg { position: fixed; z-index: 41; left: 50%; top: 50%; width: min(760px, calc(100vw - 24px)); max-height: min(86dvh, 900px); overflow: auto; translate: -50% -50%; padding: 26px 28px 28px; background: var(--panel); color: var(--text); outline: 0; transition: opacity var(--move) var(--out), scale var(--move) var(--out); }
 .dlg[data-starting-style], .dlg[data-ending-style] { opacity: 0; scale: 0.96; }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -59,8 +60,8 @@ input { caret-color: var(--text); }
 .fd-hoist { flex: none; height: 42px; padding: 6px 8px; } .fd-hoist .flag { height: 30px; }
 
 /* ---- footer: a solid ink strip ---- */
-.ft { position: relative; z-index: 2; display: grid; gap: 4px; padding: 26px var(--gutter) calc(26px + env(safe-area-inset-bottom)); background: var(--ink); color: #fff; font-size: var(--t-sm); }
-.ft a { color: #fff; }
+.ft { position: relative; z-index: 2; display: grid; gap: 4px; padding: 26px var(--gutter) calc(26px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--white); font-size: var(--t-sm); }
+.ft a { color: var(--white); }
 .demo-line { font-size: var(--t-sm); }
 
 /* ---- full-page states: the gate, one flag on the mast ---- */
@@ -71,22 +72,24 @@ input { caret-color: var(--text); }
 .st-say p { margin-top: 18px; font-size: var(--t-xl); font-weight: 500; line-height: 1.45; max-width: 36ch; }
 .st-act { margin-top: 28px; }
 .cap { position: absolute; left: 40px; bottom: 36px; padding: 10px 16px 12px; background: var(--panel); color: var(--text); line-height: 1.4; }
-@media (max-width: 900px) and (min-width: 601px) { .st-text { width: 52vw; } .st h1 { font-size: 3.5rem; } }
+@media (max-width: 900px) and (min-width: 601px) { .st-text { width: 52vw; } .st h1 { font-size: 3.25rem; } }
 @media (max-width: 600px) {
-  .st { display: flex; flex-direction: column; padding: 0 18px 20px; }
-  .st-text { position: relative; inset: auto; width: auto; margin-top: auto; padding-top: 52dvh; }
+  /* The room above the words belongs to the page, not to the words, so the words keep their box when 3D arrives. */
+  .st { display: flex; flex-direction: column; padding: 52dvh 18px 20px; }
+  .st-text { position: relative; inset: auto; width: auto; margin-top: auto; }
   .st h1 { font-size: 2.75rem; }
   .st-say p { font-size: var(--t-lg); margin-top: 12px; }
   .st-act { margin-top: 20px; }
-  .cap { position: static; align-self: flex-start; margin-top: 20px; font-size: var(--t-sm); }
-  .st .mast-flat ~ .st-text { padding-top: 24px; }
+  /* On phones the caption follows the words, so it is plain small text: a white box there reads as a button. */
+  .cap { position: static; align-self: flex-start; margin-top: 20px; padding: 0; background: none; color: var(--text-2); font-size: var(--t-sm); }
+  .st:has(> .mast-flat) { padding-top: 24px; }
 }
 /* Short windows wider than a phone (200 percent zoom, a laptop on its side of the screen): the words and the caption
    flow one after the other on the right, so neither covers the other and the page grows to hold them. */
 @media (max-height: 620px) and (min-width: 601px) {
   .st { display: flex; flex-direction: column; align-items: flex-end; padding: 28px 40px 32px; }
   .st-text { position: static; padding: 22px 26px 26px; background: var(--panel); color: var(--text); }
-  .st h1 { font-size: 3rem; }
+  .st h1 { font-size: 2.75rem; }
   .st .cap { position: static; align-self: flex-end; width: min(620px, 52vw); margin-top: 24px; }
 }
 .om-id { margin-top: 2px; font-size: 0.8125rem; } .om-id code { font: 500 0.8125rem/1.3 var(--mono); }
@@ -95,3 +98,6 @@ input { caret-color: var(--text); }
 .fb:disabled { cursor: not-allowed; color: var(--text-2); }
 .fb:disabled .fb-cloth { --fold: 0px; background: var(--meter); }
 .fb:disabled .fb-fold { opacity: 0; }
+
+/* The page area while the first page loads: a page tall, so the footer does not jump up and back. */
+.route-wait { min-height: calc(100dvh - var(--head)); }

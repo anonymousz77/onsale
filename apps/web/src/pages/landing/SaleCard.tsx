@@ -61,6 +61,7 @@ export function SaleCard({ eventId }: { eventId: string | undefined }) {
           <span className="sk-bone bp-bone bp-bone-bar" />
           <span className="sk-bone bp-bone bp-bone-row bp-bone-short" />
           <span className="sk-bone bp-bone bp-bone-btn" />
+          <span className="sk-bone bp-bone bp-bone-link" />
         </div>
       </section>
     );
@@ -105,13 +106,19 @@ export function SaleCard({ eventId }: { eventId: string | undefined }) {
     <section className="bp solid" aria-labelledby="bp-h">
       <div className="bp-in">
         <h2 id="bp-h">Tickets on sale now</h2>
-        <p className="bp-row">
-          <span className="tnum">
+        {/* Separate lines, so a screen reader pauses between them instead of running them into one sentence. */}
+        <div className="bp-row">
+          <p className="tnum">
             {count(n.sold)} of {count(n.capacity)} sold
-          </span>
-          {from !== null && <span className="bp-from tnum">From {money(from)}, fees included</span>}
-          {n.waiting > 0 && <span className="bp-inline tnum">{count(n.waiting)} in line</span>}
-        </p>
+          </p>
+          {from !== null ? (
+            <p className="bp-from tnum">From {money(from)}, fees included</p>
+          ) : (
+            // The prices come with the seat list, a moment after the numbers: hold the line so the card does not grow.
+            catalog.isPending && <p className="bp-from bp-from-wait" aria-hidden="true" />
+          )}
+          {n.waiting > 0 && <p className="bp-inline tnum">{count(n.waiting)} in line</p>}
+        </div>
         {bar}
         <p className="bp-wait tnum" data-nobody={n.waiting === 0 || undefined}>
           {n.waiting === 0

@@ -6,7 +6,7 @@
 .au-tabs { margin: 22px 0 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .au-field { margin-top: 18px; }
 .au-field label { display: block; font-weight: 700; }
-.au-field input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border: 0; border-bottom: 3px solid var(--edge); border-radius: 0; background: var(--tint); color: var(--text); font: 500 1.0625rem/1 var(--body); }
+.au-field input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border: 0; border-bottom: 3px solid var(--edge); background: var(--tint); color: var(--text); font: 500 1.0625rem/1 var(--body); }
 .au-field input:focus-visible { outline-offset: 2px; }
 .au-field input[aria-invalid] { border-bottom-color: var(--bad); }
 .au-pw { position: relative; }
@@ -25,7 +25,8 @@
   .au { display: flex; flex-direction: column; padding: 0 18px 20px; }
   .au-card { position: relative; inset: auto; width: auto; margin-top: 34dvh; padding: 24px 20px 26px; }
   .au-card h1 { font-size: 2rem; }
-  .au .mast-flat ~ .au-card { margin-top: 0; }
+  /* The flat flag waits in the room the arena will fill, so the card keeps its place when 3D arrives. */
+  .au .mast-flat { position: absolute; left: 18px; top: 24px; width: min(45vw, 30dvh); margin: 0; }
   .au .cap { position: static; align-self: flex-start; margin-top: 16px; font-size: var(--t-sm); }
 }
 /* Short windows wider than a phone: the card is in the flow, so the page grows with it, and the caption follows it. */

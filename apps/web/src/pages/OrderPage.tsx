@@ -98,6 +98,9 @@ export function OrderPage() {
     return (
       <StatePage flag="D" heading="Your payment is still being confirmed">
         <p role="status">You don’t need to do anything. This page checks by itself and usually settles within 90 seconds.</p>
+        <p className="od-no">
+          {seatWords(order.seats, sectionNamer(event))}, {dollars(order.totalCents)}, order {orderNumber(order.orderId)}. You won’t be charged twice.
+        </p>
       </StatePage>
     );
   }

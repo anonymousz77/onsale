@@ -1,6 +1,6 @@
 /* My tickets: a plain page on sky, without the arena. */
 .mt { min-height: calc(100dvh - var(--head)); padding: 44px 40px 72px; background: var(--ground); color: var(--text); }
-.mt h1 { font-size: 3.5rem; }
+.mt h1 { font-size: 3.25rem; }
 .mt-who { margin-top: 10px; font-size: var(--t-md); color: var(--text-2); }
 .mt-who a { color: var(--text); font-weight: 700; }
 .mt-bar { display: flex; align-items: center; gap: 14px; margin: 22px 0 24px; }
@@ -56,4 +56,11 @@
   .mt-words { padding: 14px 16px 0; } .mt-status { padding: 10px 16px 0; } .mt-acts { padding: 14px 16px 0; }
   .mt-go { flex: 1; justify-content: center; min-height: 52px; }
   .mt-acts .om-trigger { height: 52px; width: 52px; }
+  /* All four filters in view on a phone: the search gets its own row, the tabs share the full width. */
+  .mt-bar { flex-wrap: wrap; row-gap: 10px; }
+  .mt-bar .se { order: -1; }
+  .mt-tabs { flex: 1 0 100%; }
+  .mt-tabs .gt { display: flex; width: 100%; box-sizing: border-box; }
+  /* The right side keeps clear of the flag's 9px notch, so the count is never cut. */
+  .mt-tabs .gt-tab { flex: 1 1 auto; justify-content: center; padding: 0 13px 0 7px; font-size: var(--t-sm); }
 }
