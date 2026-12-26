@@ -112,7 +112,7 @@ describe('SeatsPage', () => {
     expect(screen.getByText('Nothing picked yet. Choose a seat in the arena, or let us find some.')).toBeInTheDocument();
     const cartCall = calls.find((c) => c.url.endsWith('/cart'))!;
     expect(cartCall.headers.authorization).toBe('Bearer pass-1');
-    expect(document.title).toBe('Choose your seats · onsale');
+    await waitFor(() => expect(document.title).toBe('Choose your seats · onsale'));
   });
 
   it('says the seats are loading where the arena will be, not only to screen readers', async () => {
@@ -142,7 +142,7 @@ describe('SeatsPage', () => {
     expect(put.headers.authorization).toBe('Bearer pass-1');
     await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText('held for you')).toBeInTheDocument();
-    expect(document.title).toBe('Pay for your seats · onsale');
+    await waitFor(() => expect(document.title).toBe('Pay for your seats · onsale'));
   });
 
   it('stops at the allowance the server gives, and says why', async () => {
@@ -220,7 +220,7 @@ describe('SeatsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
     const msg = await screen.findByText('Your card was declined. Your seats are still held. Choose another card.');
     await waitFor(() => expect(msg).toHaveFocus());
-    expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/n.svg');
+    await waitFor(() => expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/n.svg'));
     fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
     await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/checkout'))).toHaveLength(2));
     const [a, b] = calls.filter((c) => c.url.endsWith('/checkout'));
@@ -243,7 +243,7 @@ describe('SeatsPage', () => {
     await holdTwo();
     fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
     expect(await screen.findByText('Your payment is still being processed. Hold on a moment, then press Pay again.')).toBeInTheDocument();
-    expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/d.svg');
+    await waitFor(() => expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/d.svg'));
   });
 
   it('goes back to choosing when the hold ran out at the till', async () => {
@@ -303,7 +303,7 @@ describe('SeatsPage', () => {
     fail = true;
     expect(await screen.findByText('We can’t see the latest seats. Trying again.', {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Hold this seat/ })).toBeDisabled();
-    expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/f.svg');
+    await waitFor(() => expect(document.querySelector('link[rel~="icon"]')?.getAttribute('href')).toBe('/flags/f.svg'));
   });
 
   it('finds two seats together from the empty panel', async () => {
