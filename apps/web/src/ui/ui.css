@@ -140,7 +140,8 @@
 .world-still { position: fixed; inset: 0 auto auto 0; z-index: 0; width: 100vw; height: 100lvh; object-fit: cover; pointer-events: none; }
 
 /* ---- without 3D (or until it has loaded): the same cloth and the same flag, drawn flat ---- */
-.cloth-flat { position: fixed; inset: auto 0 0; z-index: 0; box-sizing: border-box; border-top: 14px solid #fff; background: var(--yellow); transition: height 500ms var(--out); }
+/* Full height, moved down out of view with a transform: a changing height would shift the layout on every frame. */
+.cloth-flat { position: fixed; inset: 0; z-index: 0; box-sizing: border-box; border-top: 14px solid #fff; background: var(--yellow); transition: transform 500ms var(--out); }
 .mast-flat { position: absolute; left: 8vw; top: 18vh; width: min(32vw, 420px); } .mast-flat svg { width: 100%; height: auto; }
 @media (max-width: 600px) { .mast-flat { position: static; width: 45vw; margin: 0 0 24px; } }
 

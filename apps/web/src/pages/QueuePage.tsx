@@ -235,7 +235,7 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
 
   return (
     <section ref={box} className="qu" data-phase={phase.kind} data-dropping={dropping || undefined} aria-busy={phase.kind === 'joining' || undefined}>
-      {!w && <div className="cloth-flat" data-still={!clothSet || undefined} style={{ height: `${cover * 100}%` }} aria-hidden />}
+      {!w && <div className="cloth-flat" data-still={!clothSet || undefined} style={{ transform: `translateY(min(${(1 - cover) * 100}%, calc(100% - 14px)))` }} aria-hidden />}
       <div ref={you} className="you pin" hidden={!w || position === null || admitted} aria-hidden>
         You
       </div>
