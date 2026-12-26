@@ -5,7 +5,7 @@
 let loading: Promise<typeof import('./monitoring')> | null = null;
 export function loadMonitoring() {
   loading ??= import('./monitoring').then((m) => {
-    m.initMonitoring();
+    void m.initMonitoring();
     return m;
   });
   return loading;

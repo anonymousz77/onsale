@@ -7,7 +7,7 @@ export type Tag = { tag: 'link'; attrs: Record<string, string>; injectTo: 'head'
 type Chunk = { type: 'chunk'; fileName: string; isEntry: boolean; facadeModuleId: string | null; imports: string[]; viteMetadata?: { importedCss: Set<string> } };
 export type BundleLike = Record<string, Chunk | { type: 'asset'; fileName: string }>;
 
-export function criticalTags(apiUrl: string, eventSlug: string, bundle?: BundleLike, page?: string): Tag[] {
+export function criticalTags(apiUrl: string, eventSlug: string, bundle?: BundleLike, page?: string, next: string[] = []): Tag[] {
   const api = apiUrl.replace(/\/$/, '');
   const tags: Tag[] = [
     { tag: 'link', attrs: { rel: 'preconnect', href: new URL(api).origin, crossorigin: '' }, injectTo: 'head-prepend' },
@@ -16,7 +16,8 @@ export function criticalTags(apiUrl: string, eventSlug: string, bundle?: BundleL
   ];
   if (!bundle || !page) return tags;
   const chunks = Object.values(bundle).filter((c): c is Chunk => c.type === 'chunk');
-  const start = chunks.find((c) => c.facadeModuleId?.replace(/\\/g, '/').endsWith(page));
+  const find = (p: string) => chunks.find((c) => c.facadeModuleId?.replace(/\\/g, '/').endsWith(p));
+  const start = find(page);
   if (!start) return tags;
   const reach = (from: string[], skip = new Set<string>()) => {
     const seen = new Set<string>();
@@ -34,7 +35,14 @@ export function criticalTags(apiUrl: string, eventSlug: string, bundle?: BundleL
   const files = reach([start.fileName], loaded);
   for (const file of files) tags.push({ tag: 'link', attrs: { rel: 'modulepreload', href: `/${file}`, crossorigin: '' }, injectTo: 'head' });
   // Their stylesheets too: Vite loads a page's CSS before it runs the page, so it is on the same path.
-  const css = new Set([...files].flatMap((f) => { const c = bundle[f]; return c?.type === 'chunk' ? [...(c.viteMetadata?.importedCss ?? [])] : []; }));
+  const cssOf = (from: Iterable<string>) => new Set([...from].flatMap((f) => { const c = bundle[f]; return c?.type === 'chunk' ? [...(c.viteMetadata?.importedCss ?? [])] : []; }));
+  const css = cssOf(files);
   for (const file of css) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'style', href: `/${file}`, crossorigin: '' }, injectTo: 'head' });
+  // The next pages go into the cache at idle priority. Fetched, not run: importing them would parse and run their code on
+  // the main thread while the first page is still settling.
+  const later = reach(next.flatMap((p) => find(p)?.fileName ?? []), new Set([...loaded, ...files]));
+  const prefetch = (file: string) => tags.push({ tag: 'link', attrs: { rel: 'prefetch', href: `/${file}`, crossorigin: '' }, injectTo: 'head' });
+  later.forEach(prefetch);
+  for (const file of cssOf(later)) if (!css.has(file)) prefetch(file);
   return tags;
 }

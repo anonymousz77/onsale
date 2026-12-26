@@ -8,6 +8,9 @@ const bundle: BundleLike = {
   'assets/cues-c.js': { type: 'chunk', fileName: 'assets/cues-c.js', isEntry: false, facadeModuleId: '/app/src/world/cues.ts', imports: ['assets/layout-d.js'] },
   'assets/layout-d.js': { type: 'chunk', fileName: 'assets/layout-d.js', isEntry: false, facadeModuleId: '/app/src/world/layout.ts', imports: [] },
   'assets/world-e.js': { type: 'chunk', fileName: 'assets/world-e.js', isEntry: false, facadeModuleId: '/app/src/world/world.ts', imports: ['assets/layout-d.js'] },
+  'assets/QueuePage-q.js': { type: 'chunk', fileName: 'assets/QueuePage-q.js', isEntry: false, facadeModuleId: '/app/src/pages/QueuePage.tsx', imports: ['assets/index-a.js', 'assets/hold-h.js'], viteMetadata: { importedCss: new Set(['assets/QueuePage-q.css']) } },
+  'assets/SeatsPage-s.js': { type: 'chunk', fileName: 'assets/SeatsPage-s.js', isEntry: false, facadeModuleId: '/app/src/pages/SeatsPage.tsx', imports: ['assets/hold-h.js', 'assets/layout-d.js'], viteMetadata: { importedCss: new Set() } },
+  'assets/hold-h.js': { type: 'chunk', fileName: 'assets/hold-h.js', isEntry: false, facadeModuleId: '/app/src/ui/hold.ts', imports: [] },
   'assets/index-a.css': { type: 'asset', fileName: 'assets/index-a.css' },
 };
 
@@ -30,6 +33,11 @@ describe('criticalTags', () => {
   it('preloads the landing page\'s own stylesheet, which the page waits for before it runs', () => {
     const css = criticalTags('https://api.example.com', 'x', bundle, 'src/pages/LandingPage.tsx').filter((t) => t.attrs.as === 'style');
     expect(css).toEqual([{ tag: 'link', attrs: { rel: 'preload', as: 'style', href: '/assets/LandingPage-b.css', crossorigin: '' }, injectTo: 'head' }]);
+  });
+
+  it('fetches the next pages into the cache at idle priority, without running them, skipping what is already on its way', () => {
+    const tags = criticalTags('https://api.example.com', 'x', bundle, 'src/pages/LandingPage.tsx', ['src/pages/QueuePage.tsx', 'src/pages/SeatsPage.tsx']);
+    expect(tags.filter((t) => t.attrs.rel === 'prefetch').map((t) => t.attrs.href)).toEqual(['/assets/QueuePage-q.js', '/assets/hold-h.js', '/assets/SeatsPage-s.js', '/assets/QueuePage-q.css']);
   });
 
   it('adds no module preloads when the page is not in the bundle', () => {
