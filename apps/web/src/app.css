@@ -61,7 +61,6 @@ input { caret-color: var(--text); }
 
 /* ---- footer: a solid ink strip ---- */
 .ft { position: relative; z-index: 2; display: grid; gap: 4px; padding: 26px var(--gutter) calc(26px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--white); font-size: var(--t-sm); }
-.ft a { color: var(--white); }
 .demo-line { font-size: var(--t-sm); }
 
 /* ---- full-page states: the gate, one flag on the mast ---- */
