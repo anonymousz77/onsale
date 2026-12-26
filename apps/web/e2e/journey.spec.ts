@@ -134,8 +134,9 @@ async function tabTo(page: Page, target: Locator, max = 80) {
 
 test('with the keyboard only, a visitor gets in line, picks two seats with the arrow keys, holds them, chooses a card, pays and opens a ticket', async ({ page, request }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'A keyboard journey is a desktop journey; the phone runs the touch one.');
-  // Dozens of single key presses, each answered while the arena draws in software on the test machine.
-  test.setTimeout(180_000);
+  // Dozens of single key presses, each answered while the arena draws in software on the test machine; on a busy
+  // laptop that is about two seconds a press, so the walk gets the same headroom as the axe runs.
+  test.setTimeout(360_000);
   const problems = watch(page);
 
   await page.goto('/');
