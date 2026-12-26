@@ -11,6 +11,7 @@ import { ArenaSync } from './landing/ArenaSync';
 import { SaleCard } from './landing/SaleCard';
 import { HoldStop, LineStop, PayStop } from './landing/Stops';
 import { actOf, isSoldOut, useSale, type Stop } from './landing/sale';
+import { whenSettled } from '../lib/settled';
 
 /** `/`  The real sale is happening in front of you. When someone buys, a person sits down. */
 export function LandingPage() {
@@ -79,7 +80,7 @@ function Landing({ event }: { event: EventInfo | undefined }) {
     if (s?.dataset.stop) setStop(s.dataset.stop as Stop);
   }, []);
 
-  // While the page is idle, fetch the next two pages so getting in line is instant.
+  // Once the act's name is on screen and the page is idle, fetch the next two pages so getting in line is instant.
   useEffect(() => {
     // Only in a build: the dev server compiles each module when it is asked for, so there is nothing to win there.
     if (!import.meta.env.PROD) return;
@@ -88,12 +89,7 @@ function Landing({ event }: { event: EventInfo | undefined }) {
       import('./QueuePage').catch(() => undefined);
       import('./SeatsPage').catch(() => undefined);
     };
-    if ('requestIdleCallback' in window) {
-      const id = requestIdleCallback(go, { timeout: 6000 });
-      return () => cancelIdleCallback(id);
-    }
-    const id = setTimeout(go, 3000);
-    return () => clearTimeout(id);
+    return whenSettled(go, 6000);
   }, []);
 
   return (

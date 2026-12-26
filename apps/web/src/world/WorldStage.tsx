@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type DependencyList, type ReactNode } from 'react';
 import type { World } from './world';
 import type { CueName } from './cues';
+import { headingPainted } from '../lib/settled';
 
 const Ctx = createContext<World | null>(null);
 /** null until the 3D chunk has loaded, and for ever on machines that cannot run it. Every page must work with null. */
@@ -28,17 +29,6 @@ const quality = () => {
   const n = navigator as { deviceMemory?: number; hardwareConcurrency?: number };
   return matchMedia('(pointer: coarse)').matches || (n.deviceMemory ?? 8) <= 4 || (n.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high';
 };
-
-/** Resolves once a page heading (h1) has been painted, or after `cap` ms, or at once where paints can't be observed. */
-function headingPainted(cap = 3000) {
-  return new Promise<void>((resolve) => {
-    if (typeof PerformanceObserver === 'undefined' || !PerformanceObserver.supportedEntryTypes?.includes('largest-contentful-paint')) return resolve();
-    const done = () => { po.disconnect(); clearTimeout(t); resolve(); };
-    const po = new PerformanceObserver((list) => { if (list.getEntries().some((e) => (e as PerformanceEntry & { element?: Element | null }).element?.tagName === 'H1')) done(); });
-    const t = setTimeout(done, cap);
-    po.observe({ type: 'largest-contentful-paint', buffered: true });
-  });
-}
 
 /**
  * Mount once in the root layout, outside the router outlet, so the arena survives every navigation.

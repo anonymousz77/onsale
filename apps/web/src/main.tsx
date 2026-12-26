@@ -13,6 +13,7 @@ import './ui/ui.css';
 import './app.css';
 import { routes } from './routes';
 import { loadMonitoring } from './lib/report';
+import { whenSettled } from './lib/settled';
 import { prefetchEvent } from './lib/hooks';
 
 const queryClient = new QueryClient({
@@ -32,5 +33,5 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-const idle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 2000));
-idle(() => void loadMonitoring());
+// After the page heading has painted: an error before then loads it at once (see report.ts).
+whenSettled(() => void loadMonitoring(), 4000);
