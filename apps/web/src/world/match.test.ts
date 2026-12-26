@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { demoSeats } from '../../../api/src/db/seed';
+import { demoSeats } from '../../../api/src/db/demoLayout';
 import { matchSeats } from './match';
 
 /** The real seed: every catalog seat must find its place in the arena, row A nearest the stage. */
