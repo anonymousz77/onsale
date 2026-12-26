@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEMO_LAYOUT, demoSeats } from '../../../api/src/db/demoLayout';
@@ -193,6 +193,22 @@ describe('SeatsPage', () => {
     expect(pays[0]!.headers['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
     expect(pays[0]!.body).toEqual({ seatIds: [at('103', 'D', 8).id, at('103', 'D', 9).id], paymentMethod: 'pm_card_visa_slow' });
     expect(loadOrderToken('o-1')).toBe('ot-1');
+  });
+
+  it('a heading focus that lands late never takes focus from the answer that arrived first', async () => {
+    // Hold the frames back: the hold's own "focus the heading" frame now runs after the declined card's message.
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    setup({
+      extra: (c) => (c.url.endsWith('/checkout') ? json({ error: { code: 'payment_declined', message: 'Your card was declined.' }, orderId: 'o', status: 'failed' }, 402) : undefined),
+    });
+    await holdTwo();
+    fireEvent.click(screen.getByRole('radio', { name: /Declined card/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Pay / }));
+    const msg = await screen.findByText('Your card was declined. Your seats are still held. Choose another card.');
+    await waitFor(() => expect(msg).toHaveFocus());
+    act(() => frames.splice(0).forEach((f) => f(0)));
+    expect(msg).toHaveFocus();
   });
 
   it('keeps the seats held after a declined card, and the next card is a new attempt', async () => {

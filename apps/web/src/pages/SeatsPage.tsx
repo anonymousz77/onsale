@@ -26,6 +26,19 @@ import { Panel, type CartSeat, type Notice, type Progress } from './seats/Panel'
 import { buildHouse, limitText, payOutcome, seatName, seatState, sectionTitle, SEATS_LOST, usdShort } from './seats/model';
 import './seats.css';
 
+/**
+ * Moves focus to `ref` on the next frame, once the new phase has rendered, unless focus has moved since the call: an
+ * answer that arrived first (a declined card's message takes focus) keeps it. Focus left on the page itself, because the
+ * button that was pressed has gone, still moves.
+ */
+function focusNextFrame(ref: { current: HTMLElement | null }) {
+  const was = document.activeElement;
+  requestAnimationFrame(() => {
+    const now = document.activeElement;
+    if (now === was || now === document.body || now === null) ref.current?.focus({ preventScroll: true });
+  });
+}
+
 /** How often the seat map and the cart are read again. */
 const POLL_MS = 1500;
 const TABS = [
@@ -293,7 +306,7 @@ export function SeatsPage() {
       setPhase('pay');
       setTab('arena');
       setSheetOpen(false);
-      requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
+      focusNextFrame(headingRef);
     } catch (err) {
       setHolding(null);
       if (err instanceof ApiError && err.status === 401) {
@@ -373,7 +386,7 @@ export function SeatsPage() {
       setPhase('pick');
       setNotice(null);
       say('Your seats are back on sale. Choose again whenever you like.');
-      requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
+      focusNextFrame(headingRef);
       void avail.refetch();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -517,11 +530,11 @@ export function SeatsPage() {
     setNear(null);
     setTab('arena');
     setViewing(i);
-    requestAnimationFrame(() => viewRef.current?.focus({ preventScroll: true }));
+    focusNextFrame(viewRef);
   };
   const endView = () => {
     setViewing(null);
-    requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
+    focusNextFrame(headingRef);
   };
 
   if (expired) {
