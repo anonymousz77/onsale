@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { apiKnownUp, markApiUp, waitForApi } from '../lib/warmup';
+import { apiKnownUp, markApiUp, onApiUp, waitForApi } from '../lib/warmup';
 import { StatePage } from './StatePage';
 
 /** A quick answer never flashes the waking state. */
@@ -12,17 +12,24 @@ export function WarmUpGate({ children }: { children: ReactNode }) {
   const [long, setLong] = useState(false);
 
   useEffect(() => {
-    if (apiKnownUp()) return;
     const ctrl = new AbortController();
     const show = setTimeout(() => setPhase((p) => (p === 'checking' ? 'waking' : p)), SHOW_AFTER_MS);
     const still = setTimeout(() => setLong(true), STILL_TRYING_AFTER_MS);
-    // Keep trying for as long as the page is open.
-    void waitForApi({ signal: ctrl.signal, timeoutMs: Number.POSITIVE_INFINITY }).then((up) => {
-      if (!up || ctrl.signal.aborted) return;
-      markApiUp();
+    // Whichever answers first opens the gate: any API call (the event, from the CDN, is usually first) or the check
+    // below. It may already have answered since the first render (a preloaded event lands that fast): then this runs now.
+    const off = onApiUp(() => {
+      ctrl.abort();
+      clearTimeout(show);
+      clearTimeout(still);
       setPhase('ready');
     });
+    if (ctrl.signal.aborted) return off;
+    // Keep trying for as long as the page is open.
+    void waitForApi({ signal: ctrl.signal, timeoutMs: Number.POSITIVE_INFINITY }).then((up) => {
+      if (up && !ctrl.signal.aborted) markApiUp();
+    });
     return () => {
+      off();
       ctrl.abort();
       clearTimeout(show);
       clearTimeout(still);

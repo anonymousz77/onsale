@@ -24,7 +24,7 @@
 @media (max-width: 600px) {
   .au { display: flex; flex-direction: column; padding: 0 18px 20px; }
   .au-card { position: relative; inset: auto; width: auto; margin-top: 34dvh; padding: 24px 20px 26px; }
-  .au-card h1 { font-size: 2rem; }
+  .au-card h1 { font-size: 1.875rem; }
   /* The flat flag waits in the room the arena will fill, so the card keeps its place when 3D arrives. */
   .au .mast-flat { position: absolute; left: 18px; top: 24px; width: min(45vw, 30dvh); margin: 0; }
   .au .cap { position: static; align-self: flex-start; margin-top: 16px; font-size: var(--t-sm); }

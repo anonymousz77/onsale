@@ -1,4 +1,6 @@
-export const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? 'http://localhost:4000';
+import { markApiUp } from './apiUp';
+
+export const API_URL =(import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? 'http://localhost:4000';
 
 export interface SectionLayout {
   id: string;
@@ -199,6 +201,8 @@ async function request<T>(path: string, init: RequestInit & { token?: string; id
       throw new ApiError(503, 'waking', 'The box office is still opening. Give it a few seconds.');
     }
   }
+  // A JSON answer, even an error, means the real API is up: the warm-up gate can open.
+  if (text || res.ok) markApiUp();
   if (!res.ok) {
     const err = body?.error ?? {};
     throw new ApiError(

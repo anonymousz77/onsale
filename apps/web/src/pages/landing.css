@@ -116,11 +116,11 @@
   .bp-row { margin: 10px 0 8px; font-size: var(--t-sm); }
   .bp-bar { height: 12px; }
   .bp-bar i { clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 50%, 100% 100%, 0 100%); }
-  .ln-card h2 { font-size: 2rem; }
+  .ln-card h2 { font-size: 1.875rem; }
   .ln-say { font-size: var(--t-md); margin-top: 10px; }
   .ln-toy { margin-top: 16px; padding-top: 16px; }
   .ln-tally { margin-top: 14px; }
-  .ln-nums dd { font-size: 2rem; }
+  .ln-nums dd { font-size: 1.875rem; }
   .ln-note { margin-top: 14px; }
 }
 @media (max-width: 360px) {

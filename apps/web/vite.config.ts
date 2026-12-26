@@ -2,19 +2,21 @@
 import { configDefaults } from 'vitest/config';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { criticalTags, type BundleLike } from './criticalPath.ts';
+import { EVENT_SLUG } from './src/lib/slug.ts';
 
-/** Opens the connection to the API while the page's own files load: the first thing every page asks it for is on the critical path. */
-function preconnectApi(url: string): Plugin {
-  const origin = new URL(url).origin;
+/** Starts the first page's critical requests from the HTML: see criticalPath.ts. */
+function criticalPath(apiUrl: string): Plugin {
   return {
-    name: 'preconnect-api',
-    transformIndexHtml: () => [{ tag: 'link', attrs: { rel: 'preconnect', href: origin, crossorigin: '' }, injectTo: 'head-prepend' }],
+    name: 'critical-path',
+    // After the bundle is written, so a build can name the landing page's chunks.
+    transformIndexHtml: { order: 'post', handler: (_html, ctx) => criticalTags(apiUrl, EVENT_SLUG, ctx.bundle as BundleLike | undefined, 'src/pages/LandingPage.tsx') },
   };
 }
 
 export default defineConfig(({ mode }) => ({
   // The same default as src/lib/api.ts.
-  plugins: [react(), preconnectApi(loadEnv(mode, process.cwd(), 'VITE_').VITE_API_URL || 'http://localhost:4000')],
+  plugins: [react(), criticalPath(loadEnv(mode, process.cwd(), 'VITE_').VITE_API_URL || 'http://localhost:4000')],
   server: { port: 5173 },
   // Public source maps (the code is open source), so error reports show real file names and lines.
   build: { sourcemap: true },

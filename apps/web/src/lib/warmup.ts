@@ -47,7 +47,5 @@ export async function waitForApi(
   return false;
 }
 
-// One check per page load, shared by every route, so navigating doesn't re-check.
-let ready = false;
-export const apiKnownUp = () => ready;
-export const markApiUp = () => { ready = true; };
+// One answer per page load, shared by every route, so navigating doesn't re-check.
+export { apiKnownUp, markApiUp, onApiUp } from './apiUp';
