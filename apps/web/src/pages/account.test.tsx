@@ -87,7 +87,10 @@ describe('My tickets', { timeout: 15000 }, () => {
     renderAt('/my', [{ path: '/my', element: <MyTicketsPage /> }]);
     const link = await screen.findByRole('link', { name: 'Show tickets for Section 101, Row A, Seats 5 and 6' });
     expect(link).toHaveAttribute('href', `/orders/${ORDER}`);
-    expect(screen.getByRole('heading', { name: 'Section 101, Row A, Seats 5 and 6' })).toBeInTheDocument();
+    // Read aloud as plain spaces; the no-break spaces only steer where a narrow card wraps.
+    const title = screen.getByRole('heading', { name: (n) => n.replace(/\s/g, ' ') === 'Section 101, Row A, Seats 5 and 6' });
+    // A narrow card may wrap the title, but never between a label and its value ("Row / A").
+    expect(title.textContent).toBe('Section\u00a0101, Row\u00a0A, Seats\u00a05 and\u00a06');
     expect(screen.getByText('2 tickets, $293.96, order B3F1-C2D4')).toBeInTheDocument();
     expect(screen.getByText('Ready')).toBeInTheDocument();
     expect(screen.getByText(/Signed in as sam@example.com/)).toBeInTheDocument();

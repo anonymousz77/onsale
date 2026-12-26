@@ -167,3 +167,7 @@
 }
 @media (max-width: 380px) { .sx-viewacts .fb { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .sx-drain b { transition: none; } }
+/* Live prices run longer than the pictures' samples ($214.18 against $189): the two floor labels lean away from the aisle
+   between them, so they keep a gap as in m3 instead of touching. */
+.sl:nth-child(1) { transform: translate(calc(-50% - 7px), -50%); }
+.sl:nth-child(2) { transform: translate(calc(-50% + 7px), -50%); }

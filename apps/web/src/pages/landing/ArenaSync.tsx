@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useCue, useWorld } from '../../world/WorldStage';
+import { CUES } from '../../world/cues';
+import { composeTall } from './compose';
 import type { Signal } from '../../ui/signals';
 import type { Stats } from '../../lib/api';
 import {
@@ -44,6 +46,31 @@ export function ArenaSync({ eventId, stop, tries, flag }: { eventId: string; sto
   });
   useCue((k) => k.setFlag(flag), [flag]);
   useCue((k) => void k.cue(CUE_FOR[stop]), [stop]);
+  // On phones, keep the act's name on the stand skirts whatever the card measures (see composeTall).
+  useEffect(() => {
+    if (!w || stop !== 'hero') return;
+    let last = 1;
+    const compose = () => {
+      const title = document.querySelector<HTMLElement>('.ln-title');
+      if (!title) return;
+      const head = document.querySelector<HTMLElement>('.hd')?.offsetHeight ?? 52;
+      const pose = composeTall(CUES.landing.tall, innerWidth, innerHeight, head, title.getBoundingClientRect().top + scrollY);
+      const k = pose ? Math.tan((CUES.landing.tall.fov * Math.PI) / 360) / Math.tan((pose.fov * Math.PI) / 360) : 1;
+      if (Math.abs(k - last) < 0.01) return; // the card settled within a pixel or two: no new flight
+      last = k;
+      if (pose) void w.fly(pose, 1.2);
+      else void w.cue('landing', 1.2);
+    };
+    compose();
+    const hero = document.querySelector('.ln-hero');
+    const ro = typeof ResizeObserver === 'undefined' || !hero ? null : new ResizeObserver(compose);
+    if (hero) ro?.observe(hero);
+    addEventListener('resize', compose);
+    return () => {
+      ro?.disconnect();
+      removeEventListener('resize', compose);
+    };
+  }, [w, stop]);
   useCue((k) => {
     if (states) k.setSeats(states);
   }, [states]);

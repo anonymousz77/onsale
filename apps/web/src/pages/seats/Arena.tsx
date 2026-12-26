@@ -43,7 +43,12 @@ export function Arena({ seats, states, price, priceText, name, mode, focusSeat, 
     live.current = { onToggle, onNear, phone, zoomed, mode, onEscape };
   });
 
-  useCue((k) => k.reset());
+  useCue((k) => {
+    k.reset();
+    // Beside the panel the camera's frame starts under the header, where the bunting only shows as a cut edge (07 has none);
+    // above the phone's sheet it hangs whole across the top (m3).
+    if (innerWidth > 900) k.setBunting(false);
+  });
   useCue((k) => k.setSeats(states), [states]);
   useCue((k) => k.only(only), [only]);
   useCue((k) => k.setRoom(room), [room.top, room.right, room.bottom, room.left]);

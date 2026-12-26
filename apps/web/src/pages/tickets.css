@@ -2,7 +2,7 @@
 .mt { min-height: calc(100dvh - var(--head)); padding: 44px 40px 72px; background: var(--ground); color: var(--text); }
 .mt h1 { font-size: 3.25rem; }
 .mt-who { margin-top: 10px; font-size: var(--t-md); color: var(--text-2); }
-.mt-who a { color: var(--text); font-weight: 700; }
+.mt-who a { color: var(--text); font-weight: 700; white-space: nowrap; } /* the link drops to the next line whole, its underline unbroken */
 .mt-bar { display: flex; align-items: center; gap: 14px; margin: 22px 0 24px; }
 .mt-tabs { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .mt-tabs::-webkit-scrollbar { display: none; }
@@ -17,7 +17,7 @@
 .mt-hal { display: grid; align-content: start; gap: 5px; width: 64px; padding-top: 14px; box-shadow: -2px 0 0 var(--ink); }
 .mt-hal .flag { height: auto; }
 .mt-hal .flag svg { width: 62px; height: auto; }
-.mt-words h2 { font-size: 1.25rem; line-height: 1.15; }
+.mt-words h2 { font-size: 1.25rem; line-height: 1.15; text-wrap: balance; }
 .mt-words p { margin-top: 4px; color: var(--text-2); }
 .mt-status { display: flex; align-items: center; gap: 10px; font-weight: 700; white-space: nowrap; }
 .mt-flag { height: 32px; padding: 5px 6px; }
