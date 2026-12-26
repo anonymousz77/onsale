@@ -11,7 +11,6 @@ import { ArenaSync } from './landing/ArenaSync';
 import { SaleCard } from './landing/SaleCard';
 import { HoldStop, LineStop, PayStop } from './landing/Stops';
 import { actOf, isSoldOut, useSale, type Stop } from './landing/sale';
-import { whenSettled } from '../lib/settled';
 
 /** `/`  The real sale is happening in front of you. When someone buys, a person sits down. */
 export function LandingPage() {
@@ -80,17 +79,7 @@ function Landing({ event }: { event: EventInfo | undefined }) {
     if (s?.dataset.stop) setStop(s.dataset.stop as Stop);
   }, []);
 
-  // Once the act's name is on screen and the page is idle, fetch the next two pages so getting in line is instant.
-  useEffect(() => {
-    // Only in a build: the dev server compiles each module when it is asked for, so there is nothing to win there.
-    if (!import.meta.env.PROD) return;
-    const go = () => {
-      // A failed prefetch costs nothing: the route loads its chunk again when it is opened.
-      import('./QueuePage').catch(() => undefined);
-      import('./SeatsPage').catch(() => undefined);
-    };
-    return whenSettled(go, 6000);
-  }, []);
+  // The next two pages are prefetched by index.html (see criticalPath.ts), so getting in line is instant.
 
   return (
     <div className="ln" ref={root} onFocus={onFocus}>

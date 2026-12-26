@@ -10,7 +10,7 @@ function criticalPath(apiUrl: string): Plugin {
   return {
     name: 'critical-path',
     // After the bundle is written, so a build can name the landing page's chunks.
-    transformIndexHtml: { order: 'post', handler: (_html, ctx) => criticalTags(apiUrl, EVENT_SLUG, ctx.bundle as BundleLike | undefined, 'src/pages/LandingPage.tsx') },
+    transformIndexHtml: { order: 'post', handler: (_html, ctx) => criticalTags(apiUrl, EVENT_SLUG, ctx.bundle as BundleLike | undefined, 'src/pages/LandingPage.tsx', ['src/pages/QueuePage.tsx', 'src/pages/SeatsPage.tsx']) },
   };
 }
 
