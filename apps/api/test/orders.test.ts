@@ -127,6 +127,26 @@ describe('order lookup', () => {
     expect(await ctx.services.holds.soldCount(ctx.eventId)).toBe(seatIds.length);
   });
 
+  it('a read that finds another worker issuing the tickets waits for them, rather than answering "pending" a moment early', async () => {
+    const drain = ctx.services.outbox.drain.bind(ctx.services.outbox);
+    // Checkout's background worker claims the ticket row at once and takes 200 ms to finish it.
+    const kick = vi.spyOn(ctx.services.outbox, 'kick').mockImplementation((id) => {
+      void ctx.db.query(`UPDATE outbox SET available_at = now() + interval '60 seconds', attempts = attempts + 1 WHERE aggregate_id = $1 AND processed_at IS NULL`, [id]).then(() =>
+        setTimeout(() => void ctx.db.query(`UPDATE outbox SET available_at = now(), attempts = attempts - 1 WHERE aggregate_id = $1 AND processed_at IS NULL`, [id]).then(() => drain({ aggregateId: id })), 200),
+      );
+    });
+    try {
+      const seatIds = await firstSeats(ctx, 2);
+      const { res } = await buy(seatIds);
+      expect(kick).toHaveBeenCalled();
+      const body = (await lookup(res.json().orderId, res.json().orderToken)).json();
+      expect(body).toMatchObject({ status: 'paid', ticketsPending: false });
+      expect(body.tickets).toHaveLength(2);
+    } finally {
+      kick.mockRestore();
+    }
+  });
+
   it('settling a stale order on a read issues its tickets in that read, never racing a background worker for them', async () => {
     // A background worker that claims the order's ticket row and is still busy with it: had the read started one, its own
     // drain would find the row taken and answer "tickets pending".

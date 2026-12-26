@@ -88,6 +88,7 @@ export async function lookupOrder(deps: LookupDeps, orderId: string): Promise<Or
       );
       await deps.outbox.drain({ aggregateId: orderId });
       tickets = await loadTickets(deps, orderId);
+      if (tickets.length < seats.length) tickets = await waitForWorker(deps, orderId, seats.length, tickets);
     }
     if (tickets.length < seats.length) {
       const { rows } = await deps.db.query<{ parked: boolean }>(
@@ -134,4 +135,29 @@ async function loadTickets(deps: LookupDeps, orderId: string): Promise<OrderView
     [orderId],
   );
   return rows;
+}
+
+/** How long a read waits for another worker that is issuing this order's tickets right now (it takes tens of ms). */
+const WORKER_WAIT_MS = 1000;
+const WORKER_POLL_MS = 50;
+
+/**
+ * Checkout starts a background drain the moment an order is paid, so the buyer's first read often finds that worker
+ * holding the ticket row. Rather than answer "pending" a moment before the tickets exist, wait for it, briefly: only
+ * while a worker holds the row, and never longer than WORKER_WAIT_MS.
+ */
+async function waitForWorker(deps: LookupDeps, orderId: string, want: number, have: OrderView['tickets']): Promise<OrderView['tickets']> {
+  let tickets = have;
+  for (let waited = 0; waited < WORKER_WAIT_MS; waited += WORKER_POLL_MS) {
+    const { rows } = await deps.db.query<{ held: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM outbox WHERE aggregate_id = $1 AND topic = 'order.paid' AND processed_at IS NULL
+                         AND available_at > now() AND available_at <> 'infinity') AS held`,
+      [orderId],
+    );
+    if (!rows[0]?.held) return loadTickets(deps, orderId);
+    await new Promise((r) => setTimeout(r, WORKER_POLL_MS));
+    tickets = await loadTickets(deps, orderId);
+    if (tickets.length >= want) return tickets;
+  }
+  return tickets;
 }
