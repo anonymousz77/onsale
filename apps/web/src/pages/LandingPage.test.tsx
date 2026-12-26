@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { demoSeats } from '../../../api/src/db/seed';
+import { demoSeats } from '../../../api/src/db/demoLayout';
 import { allInPrice } from '../../../api/src/checkout/pricing';
 import { LandingPage } from './LandingPage';
 import { MODEL_SEATS, countedStates, spokenTime, withModel } from './landing/sale';
