@@ -1,0 +1,139 @@
+/* Landing `/`: the first screen over the live arena, three story stops, and how it's built. Plan 9.2. */
+.ln { position: relative; }
+
+/* ---- first screen: the act bottom left, the Blue Peter bottom right ---- */
+.ln-hero { position: relative; min-height: max(640px, calc(100dvh - var(--head))); }
+.ln-title { position: absolute; left: 40px; bottom: 44px; max-width: calc(100% - 430px - 120px); }
+.ln-title h1 { font-size: 6rem; line-height: 0.98; color: var(--text); }
+.ln-when { margin-top: 16px; font-size: var(--t-xl); font-weight: 600; line-height: 1.4; color: var(--text); }
+.ln-phone { display: none; }
+.ln-title-bones { display: grid; gap: 18px; }
+.ln-bone-title { display: block; width: min(820px, 54vw); height: 5.2rem; }
+.ln-bone-when { display: block; width: min(520px, 36vw); height: 1.4rem; }
+
+/* The card is the flag P: a blue border round a white centre. Real flag colours, by night as well as by day. */
+.bp { position: absolute; right: 40px; bottom: 40px; width: 430px; padding: 30px 36px; background: var(--blue); }
+.bp-in { --text: var(--ink); --text-2: var(--ink-2); --edge: var(--ink); --meter: #D3E7F2; --focus: var(--ink); --bad: var(--red-2);
+  display: flow-root; padding: 22px 24px 24px; background: var(--white); color: var(--ink); }
+.bp h2 { font-size: 1.875rem; line-height: 1.05; }
+.bp-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 16px 0 8px; font-weight: 600; max-width: none; }
+.bp-row p { margin: 0; max-width: none; }
+.bp-inline { display: none; }
+.bp-bar { position: relative; height: 14px; background: var(--meter); }
+.bp-bar i { position: absolute; inset: 0 auto 0 0; background: var(--ink); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%); transition: width var(--enter) var(--out); }
+.bp-bar i[data-full] { clip-path: none; }
+.bp-wait { margin: 12px 0 20px; color: var(--ink-2); }
+.bp-out { margin: 12px 0 16px; color: var(--ink-2); }
+.bp-out + .bp-bar { margin-bottom: 20px; }
+.bp-stale { margin: -8px 0 16px; font-size: var(--t-sm); font-weight: 600; color: var(--ink); }
+.bp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
+.bp-watch { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+@media (hover: hover) { .bp-watch:hover { text-decoration-thickness: 3px; } }
+.bp-err { margin-top: 14px; color: var(--red-2); font-weight: 600; outline: 0; }
+.bp-err:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+/* Skeleton: the same box as the real card, so nothing jumps when the numbers land. */
+.bp-bone { display: block; background: #E6F3FA; }
+.bp-bone-h { width: 78%; height: calc(2 * 1.05 * 1.875rem); } /* "Tickets on sale now" takes two lines here */
+.bp-bone-link { display: none; width: 40%; height: 1.1rem; margin-top: 30px; }
+.bp-bone-row { width: 100%; height: 1.1rem; margin-top: 18px; }
+.bp-bone-tight { margin-top: 8px; }
+.bp-bone-bar { width: 100%; height: 14px; margin-top: 10px; }
+.bp-bone-short { width: 52%; margin-top: 14px; }
+@media (max-width: 900px) { .bp-bone-tight { display: none; } .bp-bone-h { height: 1.7rem; } .bp-bone-h + .bp-bone-row { margin-top: 30px; } .bp-bone-link { display: block; } } /* the sold and price lines stack here */
+.bp-bone-btn { width: 160px; height: 56px; margin-top: 22px; }
+
+/* ---- the three stops: one window high, one white card, left, right, left ---- */
+.ln-stop { position: relative; display: flex; align-items: center; min-height: calc(100dvh - var(--head)); padding: 48px 56px; }
+.ln-right { justify-content: flex-end; }
+.ln-card { position: relative; width: 468px; max-width: 100%; padding: 30px 34px 28px; background: var(--panel); color: var(--text); }
+.ln-card h2 { font-size: var(--d-lg); }
+.ln-say { margin-top: 14px; font-size: var(--t-lg); line-height: 1.5; }
+.ln-toy { margin-top: 22px; padding-top: 20px; border-top: 2px solid var(--edge); }
+.ln-btn { min-height: 52px; }
+.ln-tally { margin-top: 18px; }
+.ln-nums { display: flex; gap: 34px; }
+.ln-nums > div { display: flex; flex-direction: column-reverse; }
+.ln-nums dt { font-weight: 600; line-height: 1.3; }
+.ln-nums dd { font-size: 2.25rem; line-height: 1; }
+.ln-bone-num { display: block; width: 72px; height: 3.05rem; }
+.ln-bones-text { display: grid; align-content: start; gap: 10px; }
+.ln-bone-h { display: block; height: 2.4rem; width: 92%; }
+.ln-bone-p { display: block; height: 1.2rem; width: 100%; }
+.ln-bone-p:first-of-type { margin-top: 8px; }
+.ln-bone-short { width: 60%; }
+.ln-note { margin-top: 20px; font-size: var(--t-sm); line-height: 1.4; color: var(--text-2); }
+.ln-pay { min-width: 0; }
+/* Without 3D: the still of the line fills its stop. */
+.ln-still img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* ---- the end of the page ---- */
+.ln-built { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 72px; padding: 72px 56px; background: var(--panel); color: var(--text); }
+/* The arena ends at the hem of a white cloth with a ring at each corner, the edge every strip on the site has, not at a crop. */
+.ln-built::before, .ln-built::after { content: ''; position: absolute; top: 14px; width: 10px; height: 10px; border: 2.5px solid var(--steel); border-radius: 50%; }
+.ln-built::before { left: 14px; } .ln-built::after { right: 14px; }
+.ln-built h2 { font-size: var(--d-lg); }
+.ln-built-say p { margin-top: 16px; font-size: var(--t-xl); font-weight: 600; line-height: 1.45; }
+.ln-links { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; }
+.ln-links li { display: grid; gap: 2px; padding-top: 18px; border-top: 2px solid var(--edge); }
+.ln-links a { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; font: 400 var(--d-sm)/1.1 var(--display); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.ln-links p { color: var(--text-2); }
+
+@media (max-width: 1180px) and (min-width: 901px) {
+  .ln-title h1 { font-size: 4.5rem; }
+}
+
+/* ---- below 900: the card becomes a sheet along the bottom ---- */
+@media (max-width: 900px) {
+  .ln-hero { display: flex; flex-direction: column; justify-content: flex-end; min-height: max(560px, calc(100dvh - var(--head))); }
+  .ln-title { position: static; max-width: none; padding: 0 18px; }
+  .ln-title h1 { font-size: 4.5rem; }
+  .bp { position: static; width: auto; margin-top: 16px; padding: 16px 18px calc(18px + env(safe-area-inset-bottom)); }
+  .bp-in { padding: 16px 16px 14px; }
+  /* The price stays on phones, on its own line under the count. */
+  .bp-from { order: 3; flex-basis: 100%; font-weight: 400; }
+  .bp-inline { display: block; }
+  .bp-wait { display: none; }
+  .bp-wait[data-nobody] { display: block; margin: 10px 0 0; }
+  .bp-out { margin: 10px 0 12px; }
+  .bp-acts { display: grid; gap: 4px; margin-top: 16px; }
+  .bp .fb { width: 100%; min-height: 56px; font-size: 1.1875rem; }
+  .bp-watch { justify-self: center; }
+  .bp-stale { margin: 10px 0 0; }
+  .bp-bone-btn { width: 100%; }
+  .ln-stop { align-items: flex-end; padding: 24px 18px calc(24px + env(safe-area-inset-bottom)); }
+  .ln-right { justify-content: flex-start; }
+  .ln-card { width: 100%; padding: 22px 20px 20px; }
+  .ln-built { grid-template-columns: 1fr; padding: 48px 18px; }
+}
+@media (max-width: 600px) {
+  .ln-title h1 { font-size: 3.25rem; }
+  .ln-when { margin-top: 8px; font-size: var(--t-lg); line-height: 1.35; }
+  .ln-desk { display: none; }
+  .ln-phone { display: inline; }
+  .ln-bone-title { width: 80vw; height: 6.4rem; }
+  .ln-bone-when { width: 60vw; }
+  .bp h2 { font-size: 1.5rem; }
+  .bp-row { margin: 10px 0 8px; font-size: var(--t-sm); }
+  .bp-bar { height: 12px; }
+  .bp-bar i { clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 50%, 100% 100%, 0 100%); }
+  .ln-card h2 { font-size: 2rem; }
+  .ln-say { font-size: var(--t-md); margin-top: 10px; }
+  .ln-toy { margin-top: 16px; padding-top: 16px; }
+  .ln-tally { margin-top: 14px; }
+  .ln-nums dd { font-size: 2rem; }
+  .ln-note { margin-top: 14px; }
+}
+@media (max-width: 360px) {
+  .ln-title h1 { font-size: 2.75rem; }
+  .ln-card { padding: 18px 16px 16px; }
+  .ln-nums { gap: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bp-bar i { transition: none; }
+}
+
+/* Back from the line: one line under flag O, top left, gone after four seconds. */
+.ln-gone { position: absolute; left: 40px; top: 32px; z-index: 2; padding: 10px 16px 12px; background: var(--panel); color: var(--text); font-weight: 700; }
+@media (max-width: 900px) { .ln-gone { left: 18px; top: 16px; } }
+/* The price line, held empty while the seat list loads. */
+.bp-from-wait { min-height: 1lh; flex-basis: 100%; }

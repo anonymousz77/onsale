@@ -10,7 +10,7 @@ against Postgres after every run.
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 
 <p align="center">
-  <img src="docs/screenshots/seat-map.png" alt="Seat map with four held seats and a five-minute hold timer" width="860">
+  <img src="docs/screenshots/event.png" alt="The Midnight Signal sale page: a 3D arena under flag bunting, the event title, and a card with tickets sold, the price from, and a Get in line button" width="860">
 </p>
 
 Built on [Tariq Ali's MIT-licensed onsale](https://github.com/Tariqali13/onsale) and
@@ -163,7 +163,8 @@ you can double-click Pay and watch it charge once.
 
 | | |
 | --- | --- |
-| ![Queue](docs/screenshots/queue.png) | ![Live ops](docs/screenshots/live-ops.png) |
+| ![The line: your figure in the crowd beside the arena, and a yellow cloth with 38 in line, the wait and the seats left](docs/screenshots/queue.png) | ![Paying: two held seats in Section 202 shown as yellow flags in the arena, the hold clock at 04:57, test cards and the Pay button](docs/screenshots/seat-map.png) |
+| ![Live ops: the arena beside live counts for the line, the floor, the till and the crowd, a seats-sold-twice card at zero, and the release slider](docs/screenshots/live-ops.png) | ![Your order with the house lights down: a spotlight on your row and one ticket per seat with signal flags and a QR code](docs/screenshots/ticket.png) |
 
 ### Run locally
 
@@ -258,7 +259,12 @@ Work on top of the original project, newest last. Each item is its own commit wi
   in the browser; `/orders/:id` reads the order from the server, settles a stuck payment
   on the spot, and shows one QR code per ticket.
 - **Door check:** `POST /tickets/verify` admits a genuine ticket for tonight's event
-  once, then answers "already used" with the time of the first scan.
+  once, then answers "already used" with the time of the first scan. A ticket for another
+  night names that event and its date.
+- **No made-up numbers on screen:** `GET /events/:id` carries the real `rules` (hold time,
+  shopping time, seats per person, let-in rate); a place in line carries the measured
+  `letInPerSec`; `/stats` gives the running crowd's size (`simulator.runTotal`) and when
+  the next one may start (`simulator.nextRunAt`); an order says which test card paid.
 - **Smaller fixes:** Lua scripts are sent by hash (EVALSHA); the seat map stops asking
   Redis about the sold set on every read; the queue estimate follows the rate people are
   actually let in once the store is full; checkout extends the cart with its holds; a
@@ -282,6 +288,12 @@ Work on top of the original project, newest last. Each item is its own commit wi
   bodies, cookies and auth headers are never sent.
 - **A browser test of the whole journey** (Playwright) runs in CI next to the 600-buyer
   oversell audit.
+- **A redesign around one arena:** every page is a place in the same three.js arena, and each
+  state of the sale flies the real signal flag for it. The line, the seats, paying, your order
+  and Live ops all draw live data on the 3D scene, and every page also works without 3D. Seven
+  interactions (squash toggle, hold to confirm, magnetic buttons, gliding tabs, button to
+  progress bar, menus that open from where you clicked, search that expands) work by mouse,
+  keyboard and touch, and are tested that way in a real browser.
 
 ## Stack
 
@@ -290,7 +302,7 @@ Work on top of the original project, newest last. Each item is its own commit wi
 | API | Node.js 22, TypeScript (strict), Fastify 5, Zod, OpenAPI |
 | Data | PostgreSQL 16, Redis 7 (Lua scripts) |
 | Payments | Provider interface with a deterministic mock and Stripe PaymentIntents (test mode only) |
-| Web | React 19, TanStack Query, hand-rolled SVG seat map, no UI kit |
+| Web | React 19, React Router, TanStack Query, a three.js arena showing live seat state (with a flat fallback where WebGL can't run), unstyled Base UI parts for menus and dialogs, hand-written CSS |
 | Auth | Built in: stateless guests, Ed25519 JWTs (jose), scrypt passwords |
 | Quality | Vitest against real services, Playwright, k6, GitHub Actions, Prometheus metrics, Grafana, Sentry |
 | Deploy | Vercel (API function and web), Neon, Upstash, GitHub Actions schedule; Docker for self-hosting |

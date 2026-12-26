@@ -17,7 +17,19 @@ export interface Admitted {
 export async function verifyTicket(deps: { db: Db; tickets: TicketCodes }, code: string, eventId: string): Promise<Admitted> {
   const claims = deps.tickets.verify(code);
   if (!claims) throw new AppError(400, 'invalid_ticket', 'This code is not a genuine ticket.');
-  if (claims.e !== eventId) throw new AppError(409, 'wrong_event', 'This ticket is for a different event.');
+  if (claims.e !== eventId) {
+    // Name the night the ticket is for, so the door can say so. The event may be gone after a reset.
+    const { rows: ev } = await deps.db.query<{ name: string; starts_at: Date }>(
+      'SELECT name, starts_at FROM events WHERE id::text = $1',
+      [claims.e],
+    );
+    throw new AppError(
+      409,
+      'wrong_event',
+      'This ticket is for a different event.',
+      ev[0] ? { ticketEvent: { name: ev[0].name, startsAt: ev[0].starts_at.toISOString() } } : {},
+    );
+  }
 
   // The single-use guard: only the first scan finds scanned_at still empty.
   const { rows } = await deps.db.query<{ id: string; order_id: string; seat_id: string; scanned_at: Date }>(
