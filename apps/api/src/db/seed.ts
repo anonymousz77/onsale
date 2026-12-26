@@ -30,6 +30,17 @@ export const DEMO_LAYOUT: SectionLayout[] = [
 
 const ROW_LABELS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
+/** Every seat the demo event has, in insert order: row A is nearest the stage. */
+export function demoSeats(): { section: string; row: string; number: number; priceCents: number }[] {
+  const out: { section: string; row: string; number: number; priceCents: number }[] = [];
+  for (const s of DEMO_LAYOUT) {
+    for (let r = 0; r < s.rows; r++) {
+      for (let n = 1; n <= s.seatsPerRow; n++) out.push({ section: s.id, row: ROW_LABELS[r]!, number: n, priceCents: s.priceCents });
+    }
+  }
+  return out;
+}
+
 export async function seedDemo(db: Db, opts: { onsaleInSec?: number } = {}): Promise<string> {
   const onsaleAt = new Date(Date.now() + (opts.onsaleInSec ?? 0) * 1000);
   const startsAt = new Date(Date.now() + 30 * 24 * 3600 * 1000);
@@ -57,20 +68,11 @@ export async function seedDemo(db: Db, opts: { onsaleInSec?: number } = {}): Pro
     const eventId = rows[0].id;
 
     // Bulk insert all seats in one statement via unnest.
-    const sections: string[] = [];
-    const rowLabels: string[] = [];
-    const numbers: number[] = [];
-    const prices: number[] = [];
-    for (const s of DEMO_LAYOUT) {
-      for (let r = 0; r < s.rows; r++) {
-        for (let n = 1; n <= s.seatsPerRow; n++) {
-          sections.push(s.id);
-          rowLabels.push(ROW_LABELS[r]!);
-          numbers.push(n);
-          prices.push(s.priceCents);
-        }
-      }
-    }
+    const all = demoSeats();
+    const sections = all.map((s) => s.section);
+    const rowLabels = all.map((s) => s.row);
+    const numbers = all.map((s) => s.number);
+    const prices = all.map((s) => s.priceCents);
     await tx.query(
       `INSERT INTO seats (event_id, section, row_label, seat_number, price_cents)
        SELECT $1, * FROM unnest($2::text[], $3::text[], $4::int[], $5::int[])`,

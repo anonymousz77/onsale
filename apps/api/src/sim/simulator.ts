@@ -66,7 +66,7 @@ export class CrowdSimulator {
     if (n === 0) return 0;
     const now = Date.now();
     const runId = randomUUID();
-    await this.deps.redis.set(keys.crowd(eventId), `${runId} ${n}`, 'PX', CROWD_TTL_MS);
+    await this.deps.redis.set(keys.crowd(eventId), `${runId} ${n} ${n}`, 'PX', CROWD_TTL_MS);
     const created: Bot[] = [];
     for (let i = 0; i < n; i++) {
       created.push({ session: `bot_${WR.newSessionId()}`, eventId, runId, stage: 'queued', attempts: 0, nextActionAt: now });
@@ -113,6 +113,12 @@ export class CrowdSimulator {
     if (mine > 0) return mine;
     const marker = await this.deps.redis.get(keys.crowd(eventId));
     return marker ? Number(marker.split(' ')[1]) || 0 : 0;
+  }
+
+  /** How many buyers the running crowd started with; 0 when none is running. */
+  async runTotal(eventId: string): Promise<number> {
+    const marker = await this.deps.redis.get(keys.crowd(eventId));
+    return marker ? Number(marker.split(' ')[2] ?? marker.split(' ')[1]) || 0 : 0;
   }
 
   async isSoldOut(eventId: string): Promise<boolean> {
@@ -192,7 +198,8 @@ export class CrowdSimulator {
     for (const [eventId, runId] of new Map(finished.map((b) => [b.eventId, b.runId] as const))) {
       if (live.get(eventId) === runId) {
         const left = this.bots.filter((b) => b.eventId === eventId).length;
-        await this.deps.redis.set(keys.crowd(eventId), `${runId} ${left}`, 'PX', CROWD_TTL_MS, 'XX');
+        const total = (await this.deps.redis.get(keys.crowd(eventId)))?.split(' ')[2] ?? String(left);
+        await this.deps.redis.set(keys.crowd(eventId), `${runId} ${left} ${total}`, 'PX', CROWD_TTL_MS, 'XX');
       } else {
         await this.releaseCrowd(eventId, runId);
       }

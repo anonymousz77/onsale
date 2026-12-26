@@ -1,18 +1,28 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, type Stats } from './api';
 
 export const EVENT_SLUG = 'midnight-signal-live';
 
+// Patient retries: a request can still race the tail end of a cold start.
+const eventQuery = {
+  queryKey: ['event', EVENT_SLUG],
+  queryFn: () => api.event(EVENT_SLUG),
+  staleTime: Infinity,
+  retry: 4,
+  retryDelay: (n: number) => Math.min(1000 * 2 ** n, 8000),
+};
+
 export function useEvent() {
-  // Patient retries: a request can still race the tail end of a cold start.
-  return useQuery({
-    queryKey: ['event', EVENT_SLUG],
-    queryFn: () => api.event(EVENT_SLUG),
-    staleTime: Infinity,
-    retry: 4,
-    retryDelay: (n) => Math.min(1000 * 2 ** n, 8000),
-  });
+  return useQuery(eventQuery);
+}
+
+/**
+ * Asks for the event as the app starts, alongside the check that the API is awake, instead of after it: the first
+ * heading on most pages is the act's name, and this takes one round trip off the way to it.
+ */
+export function prefetchEvent(client: QueryClient) {
+  void client.prefetchQuery(eventQuery);
 }
 
 export function useStats(eventId: string | undefined, intervalMs: number | ((stats: Stats | undefined) => number) = 2000) {

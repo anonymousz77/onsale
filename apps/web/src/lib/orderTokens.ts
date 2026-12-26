@@ -32,3 +32,8 @@ export function saveOrderToken(orderId: string, token: string): void {
 export function loadOrderToken(orderId: string): string | null {
   return inMemory.get(orderId) ?? read().find((o) => o.orderId === orderId)?.token ?? null;
 }
+
+/** Every order this browser kept a token for, oldest first, with anything malformed left out. */
+export function savedOrders(): Saved {
+  return read().filter((o) => o && typeof o.orderId === 'string' && typeof o.token === 'string');
+}

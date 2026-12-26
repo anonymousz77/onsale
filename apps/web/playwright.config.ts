@@ -15,7 +15,7 @@ process.env.E2E_API_URL = API_URL;
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 60_000,
+  timeout: 120_000, // a whole buyer journey with the arena drawn by software WebGL; a throttled laptop needs the room
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
@@ -26,7 +26,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // The same journey at the two sizes the design is drawn for (1440 x 900 and 390 x 844).
+  projects: [
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+  ],
   webServer: [
     {
       command: 'npm run build -w @onsale/api && bash ../api/scripts/start-e2e-api.sh',
@@ -37,6 +41,9 @@ export default defineConfig({
         PORT: String(API_PORT),
         CORS_ORIGIN: `http://localhost:${WEB_PORT}`,
         ADMIN_TOKEN: process.env.E2E_ADMIN_TOKEN,
+        // Every journey resets the sale first (3 a minute in production) and all traffic comes from this machine,
+        // as in the load tests: per-IP limits would only throttle the test itself.
+        RATE_LIMIT_ENABLED: 'false',
         DATABASE_URL: process.env.E2E_DATABASE_URL ?? 'postgres://postgres:postgres@127.0.0.1:5433/onsale_e2e',
         REDIS_URL: process.env.E2E_REDIS_URL ?? 'redis://127.0.0.1:6379/14',
       },

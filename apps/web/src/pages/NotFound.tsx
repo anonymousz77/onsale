@@ -1,15 +1,12 @@
-import { Link } from 'react-router';
+import { useNavigate } from 'react-router';
+import { StatePage } from '../components/StatePage';
+import { FlagButton } from '../ui/FlagButton';
 
 export function NotFound() {
+  const navigate = useNavigate();
   return (
-    <div className="center-msg">
-      <div>
-        <h1>Wrong door</h1>
-        <p>There’s nothing at this address.</p>
-        <p style={{ marginTop: 16 }}>
-          <Link to="/">Go to the event</Link>
-        </p>
-      </div>
-    </div>
+    <StatePage flag="U" title="No page here" heading="You’ve gone off the quay" action={<FlagButton onClick={() => navigate('/')}>Back to the arena</FlagButton>}>
+      <p>There’s no page here. The arena is back the way you came.</p>
+    </StatePage>
   );
 }

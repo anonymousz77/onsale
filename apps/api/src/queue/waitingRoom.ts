@@ -113,7 +113,7 @@ return {'waiting', rank, redis.call('ZCARD', KEYS[1]), redis.call('HGET', KEYS[5
 `;
 
 export type QueueStatus =
-  | { state: 'waiting'; position: number; ahead: number; etaSeconds: number; queueSize: number }
+  | { state: 'waiting'; position: number; ahead: number; etaSeconds: number; queueSize: number; letInPerSec: number }
   | { state: 'admitted'; expiresAt: number }
   | { state: 'unknown' };
 
@@ -201,6 +201,8 @@ export class WaitingRoom {
       ahead: rank,
       queueSize: Number(res[2]),
       etaSeconds: etaSeconds(rank + 1, res[3] ? Number(res[3]) : null, this.opts.admitRatePerSec),
+      // The rate people are really let in (the configured ceiling until one has been measured).
+      letInPerSec: res[3] ? Math.round(Math.min(Number(res[3]), this.opts.admitRatePerSec) * 10) / 10 : this.opts.admitRatePerSec,
     };
   }
 

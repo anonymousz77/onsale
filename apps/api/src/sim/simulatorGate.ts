@@ -56,3 +56,9 @@ export async function claimSimulatorRun(
     );
   }
 }
+
+/** When the cooldown lets the next crowd start, or null if it already may. */
+export async function nextSimulatorRunAt(redis: Redis, now = Date.now()): Promise<number | null> {
+  const ttl = await redis.pttl(keys.simulatorCooldown());
+  return ttl > 0 ? now + ttl : null;
+}

@@ -1,0 +1,66 @@
+/* My tickets: a plain page on sky, without the arena. */
+.mt { min-height: calc(100dvh - var(--head)); padding: 44px 40px 72px; background: var(--ground); color: var(--text); }
+.mt h1 { font-size: 3.25rem; }
+.mt-who { margin-top: 10px; font-size: var(--t-md); color: var(--text-2); }
+.mt-who a { color: var(--text); font-weight: 700; white-space: nowrap; } /* the link drops to the next line whole, its underline unbroken */
+.mt-bar { display: flex; align-items: center; gap: 14px; margin: 22px 0 24px; }
+.mt-tabs { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.mt-tabs::-webkit-scrollbar { display: none; }
+.mt-bar .se { flex: none; margin-left: auto; }
+
+.mt-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.mt-row { display: grid; grid-template-columns: 34px 292px minmax(0, 1fr) auto auto; gap: 26px; align-items: center; min-height: 112px; padding-right: 26px; background: var(--panel); color: var(--text); }
+.mt-strip { position: relative; align-self: stretch; }
+.mt-strip i { position: absolute; left: 11px; top: 14px; box-sizing: border-box; width: 12px; height: 12px; border: 3px solid var(--steel); border-radius: 50%; }
+.mt-strip i + i { top: auto; bottom: 14px; }
+.mt-sky { display: flex; gap: 18px; align-self: stretch; padding: 0 18px; background: var(--sky); overflow: hidden; }
+.mt-hal { display: grid; align-content: start; gap: 5px; width: 64px; padding-top: 14px; box-shadow: -2px 0 0 var(--ink); }
+.mt-hal .flag { height: auto; }
+.mt-hal .flag svg { width: 62px; height: auto; }
+.mt-words h2 { font-size: 1.25rem; line-height: 1.15; text-wrap: balance; }
+.mt-words p { margin-top: 4px; color: var(--text-2); }
+.mt-status { display: flex; align-items: center; gap: 10px; font-weight: 700; white-space: nowrap; }
+.mt-flag { height: 32px; padding: 5px 6px; }
+.mt-flag .flag { height: 22px; }
+.mt-acts { display: flex; align-items: center; gap: 8px; }
+.mt-go { text-decoration: none; white-space: nowrap; }
+.mt-acts .om-trigger { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; color: var(--text); }
+@media (hover: hover) { .mt-acts .om-trigger:hover { background: var(--tint); } }
+.mt-acts .om-trigger[data-popup-open] { background: var(--tint); }
+
+.mt-bones .mt-words { display: grid; gap: 10px; }
+.mt-bone-h { display: block; width: min(420px, 90%); height: 24px; }
+.mt-bone-p { display: block; width: min(300px, 70%); height: 18px; }
+
+.mt-note { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; padding: 22px 0; }
+.mt-note p { font-size: var(--t-lg); font-weight: 600; }
+.mt-empty { margin-top: 32px; }
+.mt-empty h2 { font-size: var(--d-md); }
+.mt-empty > p { margin: 10px 0 22px; font-size: var(--t-lg); }
+.mt-empty .mt-fine { margin-top: 18px; font-size: var(--t-md); color: var(--text-2); }
+.mt-fine a { color: var(--text); font-weight: 700; }
+.mt-err { margin-top: 12px; color: var(--bad); font-weight: 600; }
+
+@media (max-width: 1150px) {
+  .mt-row { grid-template-columns: 34px 230px minmax(0, 1fr) auto; grid-template-areas: 'strip sky words acts' 'strip sky status acts'; row-gap: 6px; padding-block: 14px; }
+  .mt-strip { grid-area: strip; margin-block: -14px; } .mt-sky { grid-area: sky; margin-block: -14px; gap: 12px; padding: 0 12px; }
+  .mt-words { grid-area: words; align-self: end; } .mt-status { grid-area: status; align-self: start; } .mt-acts { grid-area: acts; }
+}
+@media (max-width: 760px) {
+  .mt { padding: 28px 18px 48px; }
+  .mt h1 { font-size: 2.75rem; }
+  .mt-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'strip' 'sky' 'words' 'status' 'acts'; gap: 0; padding: 0 0 16px; }
+  .mt-strip { height: 28px; margin: 0; }
+  .mt-strip i { left: 14px; top: 8px; } .mt-strip i + i { left: auto; right: 14px; top: 8px; bottom: auto; }
+  .mt-sky { height: 112px; margin: 0; padding: 0 16px; }
+  .mt-words { padding: 14px 16px 0; } .mt-status { padding: 10px 16px 0; } .mt-acts { padding: 14px 16px 0; }
+  .mt-go { flex: 1; justify-content: center; min-height: 52px; }
+  .mt-acts .om-trigger { height: 52px; width: 52px; }
+  /* All four filters in view on a phone: the search gets its own row, the tabs share the full width. */
+  .mt-bar { flex-wrap: wrap; row-gap: 10px; }
+  .mt-bar .se { order: -1; }
+  .mt-tabs { flex: 1 0 100%; }
+  .mt-tabs .gt { display: flex; width: 100%; box-sizing: border-box; }
+  /* The right side keeps clear of the flag's 9px notch, so the count is never cut. */
+  .mt-tabs .gt-tab { flex: 1 1 auto; justify-content: center; padding: 0 13px 0 7px; font-size: var(--t-sm); }
+}
