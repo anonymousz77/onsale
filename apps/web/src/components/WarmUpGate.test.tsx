@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +24,31 @@ describe('WarmUpGate', () => {
     render(<WarmUpGate><p>the app</p></WarmUpGate>);
     expect(await screen.findByText('the app')).toBeInTheDocument();
     expect(screen.queryByText('The box office is waking up')).not.toBeInTheDocument();
+  });
+
+  it('opens as soon as any real API answer arrives, without waiting for its own health check', async () => {
+    // The event comes from the CDN in a fraction of the time an uncached /health takes; either proves the API is up.
+    vi.stubGlobal('fetch', vi.fn((url: string) => (url.endsWith('/health') ? new Promise<Response>(() => {}) : Promise.resolve(json({ id: 'e1', name: 'Midnight Signal' })))));
+    const WarmUpGate = await load();
+    const { api } = await import('../lib/api');
+    render(<WarmUpGate><p>the app</p></WarmUpGate>);
+    expect(screen.queryByText('the app')).not.toBeInTheDocument();
+    await act(async () => { await api.event('midnight-signal-live'); });
+    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(screen.queryByText('The box office is waking up')).not.toBeInTheDocument();
+  });
+
+  it('opens when the answer lands between its first render and its effect, as a preloaded event can', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    const WarmUpGate = await load();
+    const { markApiUp } = await import('../lib/apiUp');
+    // A layout effect runs after the gate's first render and before its own (passive) effect.
+    function AnswerArrives() {
+      useLayoutEffect(() => markApiUp(), []);
+      return null;
+    }
+    render(<><WarmUpGate><p>the app</p></WarmUpGate><AnswerArrives /></>);
+    expect(await screen.findByText('the app')).toBeInTheDocument();
   });
 
   it('shows flag Z only after 600 ms while the host serves its holding page, then opens by itself', async () => {

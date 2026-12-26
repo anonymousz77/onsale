@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, type Stats } from './api';
+import { EVENT_SLUG } from './slug';
 
-export const EVENT_SLUG = 'midnight-signal-live';
+export { EVENT_SLUG };
 
 // Patient retries: a request can still race the tail end of a cold start.
 const eventQuery = {
