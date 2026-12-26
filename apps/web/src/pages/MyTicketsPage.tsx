@@ -206,6 +206,9 @@ function Empty({ signedOut }: { signedOut: boolean }) {
   );
 }
 
+/** A narrow card may wrap the seats in words, but never between a label and its value ("Row / A") or before the last seat. */
+const keepTogether = (words: string) => words.replace(/\b(Floor|Section|Rows?|Seats?|and) /g, '$1\u00a0');
+
 function OrderRow({ order, name, event }: { order: OrderSummary; name: (id: string) => string; event: EventInfo | undefined }) {
   const navigate = useNavigate();
   const kind = kindOf(order), look = LOOK[kind];
@@ -232,7 +235,7 @@ function OrderRow({ order, name, event }: { order: OrderSummary; name: (id: stri
         ))}
       </span>
       <div className="mt-words">
-        <h2>{words}</h2>
+        <h2>{keepTogether(words)}</h2>
         <p className="tnum">
           {plural(order.seats.length, 'ticket')}, {dollars(order.totalCents)}, order {no}
         </p>
