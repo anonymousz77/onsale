@@ -5,12 +5,15 @@ import react from '@vitejs/plugin-react';
 import { criticalTags, type BundleLike } from './criticalPath.ts';
 import { EVENT_SLUG } from './src/lib/slug.ts';
 
+/** The two faces the first screen draws: the display face (the wordmark and headings) and the text face, Latin only. */
+const FIRST_SCREEN_FONTS = ['dela-gothic-one-latin-400-normal', 'atkinson-hyperlegible-next-latin-wght-normal'];
+
 /** Starts the first page's critical requests from the HTML: see criticalPath.ts. */
 function criticalPath(apiUrl: string): Plugin {
   return {
     name: 'critical-path',
     // After the bundle is written, so a build can name the landing page's chunks.
-    transformIndexHtml: { order: 'post', handler: (_html, ctx) => criticalTags(apiUrl, EVENT_SLUG, ctx.bundle as BundleLike | undefined, 'src/pages/LandingPage.tsx', ['src/pages/QueuePage.tsx', 'src/pages/SeatsPage.tsx']) },
+    transformIndexHtml: { order: 'post', handler: (_html, ctx) => criticalTags(apiUrl, EVENT_SLUG, ctx.bundle as BundleLike | undefined, 'src/pages/LandingPage.tsx', ['src/pages/QueuePage.tsx', 'src/pages/SeatsPage.tsx'], FIRST_SCREEN_FONTS) },
   };
 }
 
