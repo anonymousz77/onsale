@@ -56,6 +56,9 @@ type Props = {
 /** The one solid panel: the clock at the top, your seats, the one yellow action at the bottom. A sheet on narrow screens. */
 export function Panel(p: Props) {
   const n = p.seats.length;
+  // Reading order: section, then row, then seat number, whatever order they were picked in.
+  const seats = [...p.seats].sort((a, b) => a.section.localeCompare(b.section, undefined, { numeric: true }) || a.row.localeCompare(b.row, undefined, { numeric: true }) || a.number - b.number);
+  const card = CARDS.find((c) => c.value === p.card) ?? CARDS[0]!;
   const pick = p.phase === 'pick';
   const holdLabel = n === 1 ? 'Hold this seat' : `Hold these ${n} seats`;
   const busy = !!p.holding || !!p.holdDone || !!p.paying || !!p.payDone;
@@ -85,7 +88,7 @@ export function Panel(p: Props) {
       {p.sheet && (
         <button type="button" className="sx-grab" aria-expanded={p.open} onClick={() => p.onOpen(!p.open)}>
           <i aria-hidden />
-          <span>{p.open ? 'Show less' : n > 1 ? `Show ${n} seats` : 'Show everything'}</span>
+          <span>{p.open ? 'Show less' : !pick ? 'Cards and details' : n > 1 ? `Show ${n} seats` : 'Show everything'}</span>
         </button>
       )}
       <Countdown endsAt={p.clock.endsAt} totalMs={p.clock.totalMs} label={p.clock.label} onEnd={p.clock.onEnd} />
@@ -121,6 +124,16 @@ export function Panel(p: Props) {
                 </span>
                 <span className="tnum">{usd(n > 1 ? p.totalCents : last.priceCents)}</span>
               </div>
+              {!pick && (
+                <p className="sx-peek-card">
+                  <span>
+                    Test card: <strong>{card.name}</strong>, {card.note}
+                  </span>
+                  <button type="button" className="sx-link" onClick={() => p.onOpen(true)} disabled={busy}>
+                    Change
+                  </button>
+                </p>
+              )}
             </>
           )}
         </div>
@@ -150,7 +163,7 @@ export function Panel(p: Props) {
         )}
         {n > 0 && (
           <ul className="sx-seats" aria-label="Your seats">
-            {p.seats.map((s) => (
+            {seats.map((s) => (
               <li key={s.id} className="sx-item">
                 <Hoist text={s.plate} />
                 <div className="sx-item-name">
@@ -171,7 +184,8 @@ export function Panel(p: Props) {
                     </span>
                   )}
                 </div>
-                <span className="sx-price tnum">{usd(s.priceCents)}</span>
+                {/* While paying, the summary breaks the total into seats and fees: a fees-in price per row would not add up to it. */}
+                {pick && <span className="sx-price tnum">{usd(s.priceCents)}</span>}
               </li>
             ))}
           </ul>
@@ -226,8 +240,8 @@ export function Panel(p: Props) {
         {notice}
         {p.stale && pick && n > 0 && <p className="sx-fine">The button waits until we can see the seats again.</p>}
         {action}
-        {pick && n > 0 && <p className="sx-fine">Nobody can take them while you pay.</p>}
-        {!pick && <p className="sx-fine">Press it twice if you like. You’ll be charged once.</p>}
+        {pick && n > 0 && <p className="sx-fine">Nobody can take {n === 1 ? 'it' : 'them'} while you pay.</p>}
+        {!pick && <p className="sx-fine sx-once">Press it twice if you like. You’ll be charged once.</p>}
       </div>
 
       <div className="sx-more" hidden={p.sheet && !p.open}>

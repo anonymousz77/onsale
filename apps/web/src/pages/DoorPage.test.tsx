@@ -35,8 +35,8 @@ function mockApi(verify: () => Response | Promise<Response>) {
       return json({
         orderId: 'o9', eventId: 'e1', status: 'paid', subtotalCents: 0, feesCents: 0, totalCents: 0, failureReason: null, createdAt: '2026-12-23T10:00:00.000Z',
         paymentMethod: 'pm_card_visa', ticketsPending: false, ticketsFailed: false,
-        seats: [{ id: 'sa', section: 'FL-A', row: 'C', number: 3 }],
-        tickets: [{ seatId: 'sa', code: 'mine.code-for-floor-a' }],
+        seats: [{ id: 'sa', section: 'FL-A', row: 'C', number: 3 }, { id: 'sb', section: 'FL-A', row: 'C', number: 2 }],
+        tickets: [{ seatId: 'sa', code: 'mine.code-for-floor-a' }, { seatId: 'sb', code: 'mine.code-for-floor-a-2' }],
       });
     }
     if (u.includes('/events/midnight-signal-live')) return json(event);
@@ -164,6 +164,15 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     expect(screen.getByText('Floor A, Row C, Seat 3')).toBeInTheDocument();
   });
 
+  it('lists this browser’s own tickets in seat order', async () => {
+    localStorage.setItem('onsale.orders', JSON.stringify([{ orderId: 'o9', token: 'tok' }]));
+    mockApi(() => refuse(404, 'not_found'));
+    show();
+    await screen.findByRole('button', { name: 'Floor A, Row C, Seat 3' }, { timeout: 10_000 });
+    const names = screen.getAllByRole('button', { name: /^Floor A, Row C, Seat / }).map((b) => b.textContent);
+    expect(names).toEqual(['Floor A, Row C, Seat 2', 'Floor A, Row C, Seat 3']);
+  });
+
   it('offers the other ways in when there is no camera', async () => {
     mockApi(() => json({}));
     show();
@@ -171,6 +180,9 @@ describe('DoorPage', { timeout: 20_000 }, () => {
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
     expect(await screen.findByRole('alert', undefined, { timeout: 10_000 })).toHaveTextContent('No camera. Paste a code instead, or use one of your tickets.');
+    // With no camera, the yellow button no longer points at it: a plain one offers another try.
+    expect(screen.queryByRole('button', { name: 'Start the camera' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try the camera again' })).not.toHaveClass('fb');
   });
 
   it('“Scan the next ticket” goes back to the scanner with an empty field', async () => {

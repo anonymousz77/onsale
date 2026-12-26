@@ -52,26 +52,22 @@ export function Key() {
   );
 }
 
-/** The short key on a phone's sheet. */
+/** The short key on a phone's sheet: the same marks as the desktop key, for the four states you can meet while choosing. */
+const PHONE_KEY: [SeatState, string][] = [
+  ['available', 'Open'],
+  ['selected', 'Yours'],
+  ['theirs', 'Held by others'],
+  ['sold', 'Sold'],
+];
 export function PhoneKey() {
   return (
     <ul className="sx-pkey" aria-label="What the seats mean">
-      <li>
-        <i className="pk-open" />
-        Open
-      </li>
-      <li>
-        <i className="pk-you" />
-        Yours
-      </li>
-      <li>
-        <i className="pk-theirs" />
-        Held
-      </li>
-      <li>
-        <i className="pk-sold" />
-        Sold
-      </li>
+      {PHONE_KEY.map(([st, label]) => (
+        <li key={st}>
+          <Mark st={st} />
+          {label}
+        </li>
+      ))}
     </ul>
   );
 }

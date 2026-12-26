@@ -80,6 +80,15 @@ describe('Landing: the first screen', () => {
     expect(screen.queryByRole('button', { name: 'Get in line' })).not.toBeInTheDocument();
   });
 
+  it('keeps the price line’s place while the prices load, so the card does not grow when they arrive', async () => {
+    show({ extra: (u) => (u.endsWith('/seats') ? new Promise<Response>(() => undefined) : undefined) });
+    await screen.findByText('404 of 696 sold');
+    const held = card().querySelector('.bp-from');
+    expect(held).not.toBeNull();
+    expect(held).toHaveAttribute('aria-hidden', 'true');
+    expect(held).toHaveTextContent('');
+  });
+
   it('prints the act, the venue and the real date, and the sale from the API', async () => {
     show();
     expect(await screen.findByRole('heading', { level: 1, name: 'Midnight Signal' })).toBeInTheDocument();

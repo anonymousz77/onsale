@@ -223,6 +223,11 @@ function Panel({ event, cam, video, checking, code, setCode, onStart, onStop, on
           <button type="button" className="btn2" onClick={onStop}>
             Stop the camera
           </button>
+        ) : cam === 'none' ? (
+          // No camera here: the yellow button would point at nothing, so the tickets and the code field lead.
+          <button type="button" className="btn2" onClick={onStart} disabled={!event}>
+            Try the camera again
+          </button>
         ) : (
           <FlagButton onClick={onStart} disabled={!event}>
             Start the camera

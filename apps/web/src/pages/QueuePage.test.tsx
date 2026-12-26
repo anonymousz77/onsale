@@ -101,6 +101,22 @@ describe('QueuePage', { timeout: 20_000 }, () => {
     expect(document.title).toBe('38 in line · onsale');
   });
 
+  it('without 3D, the flat cloth lands at its first height instead of rising from nothing, and moves after that', async () => {
+    mockApi({ status: [waiting(38)] });
+    const seen: { height: string; still: boolean }[] = [];
+    const watch = new MutationObserver(() => {
+      const c = document.querySelector<HTMLElement>('.cloth-flat');
+      if (c) seen.push({ height: c.style.height, still: c.hasAttribute('data-still') });
+    });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'data-still'] });
+    show();
+    await screen.findByRole('heading', { name: '38 in line' }, { timeout: 10_000 });
+    await waitFor(() => expect(document.querySelector('.cloth-flat')).not.toHaveAttribute('data-still'));
+    watch.disconnect();
+    const first = seen.find((s) => s.height !== '' && s.height !== '0%');
+    expect(first).toMatchObject({ still: true });
+  });
+
   it('keeps one place per person: a tab with a saved queue token polls it instead of joining', async () => {
     sessionStorage.setItem('onsale.session', JSON.stringify({ eventId: 'e1', queueToken: 'q-saved' }));
     const fn = mockApi({ status: [waiting(12), waiting(9)] });
@@ -174,7 +190,9 @@ describe('QueuePage', { timeout: 20_000 }, () => {
     show();
     expect(await screen.findByRole('heading', { name: '38 in line' })).toBeInTheDocument();
     expect(await screen.findByText(/^Connection lost\. Retrying\. Your place is kept for (20|1?[0-9]) seconds?\.$/, undefined, { timeout: 10_000 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '38 in line' })).toBeInTheDocument();
+    // The number is the last one heard, and says so: in words, and drawn in outline instead of solid.
+    expect(screen.getByRole('heading', { name: '38 in line when we last heard' })).toBeInTheDocument();
+    expect(document.querySelector('.qu-place')).toHaveAttribute('data-stale');
     expect(document.title).toBe('Connection lost · onsale');
     expect(screen.queryByText('About 2 seconds')).not.toBeInTheDocument();
   });

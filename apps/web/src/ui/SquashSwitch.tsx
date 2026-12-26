@@ -6,8 +6,9 @@ export function SquashSwitch({ label, checked, onChange, hideLabel }: { label: s
   const ref = useReady<HTMLLabelElement>();
   return (
     <label className="sq" ref={ref}>
-      <span className={hideLabel ? 'sr' : 'sq-text'}>{label}</span>
-      <Switch.Root className="sq-track" checked={checked} onCheckedChange={(on) => onChange(on)}><Switch.Thumb className="sq-thumb"><i /></Switch.Thumb></Switch.Root>
+      {/* The words are for the eye; the switch carries the same name, so a screen reader says it once, not twice. */}
+      <span className={hideLabel ? 'sr' : 'sq-text'} aria-hidden={!hideLabel || undefined}>{label}</span>
+      <Switch.Root className="sq-track" aria-label={label} aria-labelledby={undefined} checked={checked} onCheckedChange={(on) => onChange(on)}><Switch.Thumb className="sq-thumb"><i /></Switch.Thumb></Switch.Root>
     </label>
   );
 }

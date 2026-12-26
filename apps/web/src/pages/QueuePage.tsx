@@ -189,6 +189,13 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
     w?.setCover(c);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [w, phase, position, start, content]);
+  // The flat cloth arrives at its height; only later changes of place move it.
+  const [clothSet, setClothSet] = useState(false);
+  useEffect(() => {
+    if (clothSet || cover === 0) return;
+    let id = requestAnimationFrame(() => (id = requestAnimationFrame(() => setClothSet(true))));
+    return () => cancelAnimationFrame(id);
+  }, [cover, clothSet]);
 
   // ---- your turn: the bell, the cloth lets go, the camera flies to the seats ----
   const ring = useSound();
@@ -228,7 +235,7 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
 
   return (
     <section ref={box} className="qu" data-phase={phase.kind} data-dropping={dropping || undefined} aria-busy={phase.kind === 'joining' || undefined}>
-      {!w && <div className="cloth-flat" style={{ height: `${cover * 100}%` }} aria-hidden />}
+      {!w && <div className="cloth-flat" data-still={!clothSet || undefined} style={{ height: `${cover * 100}%` }} aria-hidden />}
       <div ref={you} className="you pin" hidden={!w || position === null || admitted} aria-hidden>
         You
       </div>
@@ -244,7 +251,7 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
           Finding your place in line…
         </h1>
       ) : (
-        <p ref={(e) => { head.current = e; }} className="num qu-place" aria-hidden style={{ fontSize: `${phone ? Math.min(placeSize(position, width, phone), (tall * 0.32) / 16) : placeSize(position, width, phone)}rem` }}>
+        <p ref={(e) => { head.current = e; }} className="num qu-place" data-stale={offline || undefined} aria-hidden style={{ fontSize: `${phone ? Math.min(placeSize(position, width, phone), (tall * 0.32) / 16) : placeSize(position, width, phone)}rem` }}>
           {position}
         </p>
       )}
@@ -252,7 +259,7 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
         <div ref={say2} className="qu-say">
           {position !== null && (
             <h1>
-              <span className="sr">{position}</span> in line
+              <span className="sr">{position}</span> in line{offline && <>{' '}<span className="qu-stale">when we last heard</span></>}
             </h1>
           )}
           {offline ? (
@@ -278,6 +285,8 @@ function LineView({ phase, offline, lastOk, start, eventId, prepare, onLeave, on
       {!admitted && (
         <div className="qu-side">
           <HoldButton onConfirm={onLeave}>Hold to leave the line</HoldButton>
+          {/* On phones the short demo line has to be inside the first screen, so it sits under the hold there. */}
+          <DemoLine className="qu-demo qu-demo-first" />
         </div>
       )}
       {!admitted && (

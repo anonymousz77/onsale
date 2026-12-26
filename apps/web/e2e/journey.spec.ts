@@ -53,7 +53,7 @@ async function journey(page: Page, request: APIRequestContext, phone: boolean, w
 
   // The slow card takes a few seconds, so the second click lands while the first is still in flight.
   const slow = page.getByRole('radio', { name: /Slow card/ });
-  if (phone && !(await slow.isVisible())) await page.getByRole('button', { name: /^Show / }).click();
+  if (phone && !(await slow.isVisible())) await page.getByRole('button', { name: 'Cards and details' }).click();
   await slow.click();
   await page.getByRole('button', { name: /^Pay \$/ }).dblclick();
 

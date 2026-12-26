@@ -14,9 +14,10 @@
 /* The card is the flag P: a blue border round a white centre. Real flag colours, by night as well as by day. */
 .bp { position: absolute; right: 40px; bottom: 40px; width: 430px; padding: 30px 36px; background: var(--blue); }
 .bp-in { --text: var(--ink); --text-2: var(--ink-2); --edge: var(--ink); --meter: #D3E7F2; --focus: var(--ink); --bad: var(--red-2);
-  display: flow-root; padding: 22px 24px 24px; background: #fff; color: var(--ink); }
-.bp h2 { font-size: 1.625rem; line-height: 1.05; }
+  display: flow-root; padding: 22px 24px 24px; background: var(--white); color: var(--ink); }
+.bp h2 { font-size: 1.875rem; line-height: 1.05; }
 .bp-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 16px 0 8px; font-weight: 600; max-width: none; }
+.bp-row p { margin: 0; max-width: none; }
 .bp-inline { display: none; }
 .bp-bar { position: relative; height: 14px; background: var(--meter); }
 .bp-bar i { position: absolute; inset: 0 auto 0 0; background: var(--ink); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%); transition: width var(--enter) var(--out); }
@@ -32,12 +33,13 @@
 .bp-err:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 /* Skeleton: the same box as the real card, so nothing jumps when the numbers land. */
 .bp-bone { display: block; background: #E6F3FA; }
-.bp-bone-h { width: 78%; height: 1.7rem; }
+.bp-bone-h { width: 78%; height: calc(2 * 1.05 * 1.875rem); } /* "Tickets on sale now" takes two lines here */
+.bp-bone-link { display: none; width: 40%; height: 1.1rem; margin-top: 30px; }
 .bp-bone-row { width: 100%; height: 1.1rem; margin-top: 18px; }
 .bp-bone-tight { margin-top: 8px; }
 .bp-bone-bar { width: 100%; height: 14px; margin-top: 10px; }
 .bp-bone-short { width: 52%; margin-top: 14px; }
-@media (max-width: 900px) { .bp-bone-tight { display: none; } }
+@media (max-width: 900px) { .bp-bone-tight { display: none; } .bp-bone-h { height: 1.7rem; } .bp-bone-h + .bp-bone-row { margin-top: 30px; } .bp-bone-link { display: block; } } /* the sold and price lines stack here */
 .bp-bone-btn { width: 160px; height: 56px; margin-top: 22px; }
 
 /* ---- the three stops: one window high, one white card, left, right, left ---- */
@@ -65,7 +67,10 @@
 .ln-still img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 /* ---- the end of the page ---- */
-.ln-built { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 72px; padding: 72px 56px; background: var(--panel); color: var(--text); }
+.ln-built { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px 72px; padding: 72px 56px; background: var(--panel); color: var(--text); }
+/* The arena ends at the hem of a white cloth with a ring at each corner, the edge every strip on the site has, not at a crop. */
+.ln-built::before, .ln-built::after { content: ''; position: absolute; top: 14px; width: 10px; height: 10px; border: 2.5px solid var(--steel); border-radius: 50%; }
+.ln-built::before { left: 14px; } .ln-built::after { right: 14px; }
 .ln-built h2 { font-size: var(--d-lg); }
 .ln-built-say p { margin-top: 16px; font-size: var(--t-xl); font-weight: 600; line-height: 1.45; }
 .ln-links { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; }
@@ -84,8 +89,9 @@
   .ln-title h1 { font-size: 4.5rem; }
   .bp { position: static; width: auto; margin-top: 16px; padding: 16px 18px calc(18px + env(safe-area-inset-bottom)); }
   .bp-in { padding: 16px 16px 14px; }
-  .bp-from { display: none; }
-  .bp-inline { display: inline; }
+  /* The price stays on phones, on its own line under the count. */
+  .bp-from { order: 3; flex-basis: 100%; font-weight: 400; }
+  .bp-inline { display: block; }
   .bp-wait { display: none; }
   .bp-wait[data-nobody] { display: block; margin: 10px 0 0; }
   .bp-out { margin: 10px 0 12px; }
@@ -106,7 +112,7 @@
   .ln-phone { display: inline; }
   .ln-bone-title { width: 80vw; height: 6.4rem; }
   .ln-bone-when { width: 60vw; }
-  .bp h2 { font-size: 1.375rem; }
+  .bp h2 { font-size: 1.5rem; }
   .bp-row { margin: 10px 0 8px; font-size: var(--t-sm); }
   .bp-bar { height: 12px; }
   .bp-bar i { clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 50%, 100% 100%, 0 100%); }
@@ -129,3 +135,5 @@
 /* Back from the line: one line under flag O, top left, gone after four seconds. */
 .ln-gone { position: absolute; left: 40px; top: 32px; z-index: 2; padding: 10px 16px 12px; background: var(--panel); color: var(--text); font-weight: 700; }
 @media (max-width: 900px) { .ln-gone { left: 18px; top: 16px; } }
+/* The price line, held empty while the seat list loads. */
+.bp-from-wait { min-height: 1lh; flex-basis: 100%; }

@@ -4,7 +4,8 @@ import type { SeatState } from '../world/seats';
 
 const SAY: Record<SeatState, string> = { available: 'open', selected: 'picked by you', held: 'held for you', theirs: 'held by someone else', sold: 'sold' };
 const S = 0.29; // half a seat, in metres: the plan uses the same numbers as the 3D arena
-export const seatName = (s: Seat) => `${/^\d/.test(s.section) ? `Section ${s.section}` : s.section}, Row ${s.rowLabel ?? s.row}, Seat ${s.seatLabel ?? s.seat}`;
+export const rowName = (s: Seat) => `${/^\d/.test(s.section) ? `Section ${s.section}` : s.section}, Row ${s.rowLabel ?? s.row}`;
+export const seatName = (s: Seat) => `${rowName(s)}, Seat ${s.seatLabel ?? s.seat}`;
 
 const Mark = memo(function Mark({ s, st, on, off, label, tab }: { s: Seat; st: SeatState; on: boolean; off: boolean; label: string; tab: boolean }) {
   return (
@@ -46,7 +47,7 @@ export function SeatPlan({ seats, states, price, focus, onPoint, onToggle, hidde
         <path className="sp-stage" d={`M${-STAGE.w / 2} ${STAGE.front - STAGE.d}h${STAGE.w}v${STAGE.d}H2.2v2h-4.4v-2H${-STAGE.w / 2}z`} /><text className="sp-word" x="0" y={STAGE.front - 3.9}>Stage</text>
         {SECTIONS.map((x) => { if (x.tier === 'floor') return <path key={x.name} className="sp-zone" d={`M${x.x0! - 0.2} -4.8h${12 * 0.8 + 0.4}v7H${x.x0! - 0.2}z`} />; const t = x.tier === 'lower' ? LOWER : UPPER, a = x.a0! - 0.006, b = x.a0! + x.cols * x.step! + 0.006, r0 = t.r0 - 0.15, r1 = t.r0 + t.rows * t.tread + 0.25; return <path key={x.name} className="sp-zone" d={`M${arc(r0, a)}A${r0} ${r0} 0 0 0 ${arc(r0, b)}L${arc(r1, b)}A${r1} ${r1} 0 0 1 ${arc(r1, a)}z`} />; })}
       </g>
-      {[...rows].map(([k, r]) => <g key={k} role="row">{r.map((s) => <Mark key={s.index} s={s} st={states[s.index] ?? 'available'} on={focus === s.index} off={!!only && !only.has(s.index)} tab={focus === s.index} label={`${seatName(s)}, $${price(s)}, ${SAY[states[s.index] ?? 'available']}`} />)}</g>)}
+      {[...rows].map(([k, r]) => <g key={k} role="row" aria-label={rowName(r[0]!)}>{r.map((s) => <Mark key={s.index} s={s} st={states[s.index] ?? 'available'} on={focus === s.index} off={!!only && !only.has(s.index)} tab={focus === s.index} label={`${seatName(s)}, $${price(s)}, ${SAY[states[s.index] ?? 'available']}`} />)}</g>)}
     </svg>
   );
 }

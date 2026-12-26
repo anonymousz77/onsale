@@ -105,6 +105,32 @@ describe('My tickets', { timeout: 15000 }, () => {
     expect(screen.getByRole('button', { name: 'Get in line' })).toBeInTheDocument();
   });
 
+  it('also lists orders this browser saved that the account does not know, such as one bought as an earlier guest', async () => {
+    localStorage.setItem('onsale.auth', JSON.stringify(session(true)));
+    localStorage.setItem('onsale.orders', JSON.stringify([{ orderId: ORDER, token: 'tok-1' }]));
+    const view = { ...readyOrder, subtotalCents: 25800, feesCents: 3596, failureReason: null, paymentMethod: 'pm_card_visa', tickets: [{ seatId: 's1', code: 'c1' }, { seatId: 's2', code: 'c2' }], ticketsPending: false, ticketsFailed: false };
+    const fetchMock = serve((url) => {
+      if (url.endsWith('/me/orders')) return json({ orders: [] });
+      if (url.endsWith(`/orders/${ORDER}`)) return json(view);
+      return undefined;
+    });
+    renderAt('/my', [{ path: '/my', element: <MyTicketsPage /> }]);
+    expect(await screen.findByRole('link', { name: 'Show tickets for Section 101, Row A, Seats 5 and 6' })).toHaveAttribute('href', `/orders/${ORDER}`);
+    expect(screen.getByText('Ready')).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith(`/orders/${ORDER}`));
+    expect((call![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer tok-1' });
+  });
+
+  it('shows an order once when both the account and this browser know it', async () => {
+    localStorage.setItem('onsale.auth', JSON.stringify(session(false)));
+    localStorage.setItem('onsale.orders', JSON.stringify([{ orderId: ORDER, token: 'tok-1' }]));
+    const fetchMock = serve((url) => (url.endsWith('/me/orders') ? json({ orders: [readyOrder] }) : undefined));
+    renderAt('/my', [{ path: '/my', element: <MyTicketsPage /> }]);
+    await screen.findByRole('link', { name: /Show tickets/ });
+    expect(screen.getAllByRole('link', { name: /Show tickets/ })).toHaveLength(1);
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith(`/orders/${ORDER}`))).toBe(false);
+  });
+
   it('gets in line from the empty state, the way the landing page does', async () => {
     localStorage.setItem('onsale.auth', JSON.stringify(session(true)));
     serve((url) => {

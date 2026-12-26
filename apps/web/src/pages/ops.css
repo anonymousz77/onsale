@@ -4,7 +4,7 @@
 
 /* ---- the twelfth number: seats sold twice, as three bars by number of owners ---- */
 .op-own { position: absolute; left: 24px; top: calc(var(--screen) - 28px); translate: 0 -100%; width: min(474px, calc(100vw - var(--side) - 48px)); padding: 16px 20px 14px; background: var(--panel); color: var(--text); }
-.op-own h1 { font-size: 2.125rem; line-height: 1.05; }
+.op-own h1 { font-size: 2.25rem; line-height: 1.05; }
 .op-own p { margin-top: 8px; line-height: 1.45; }
 .op-bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 34px 0 0; padding: 0; list-style: none; }
 .op-bar { display: grid; grid-template-rows: 120px auto; }
@@ -15,7 +15,7 @@
 .op-bar[data-kind='two'] .op-col { margin-right: 0; }
 .op-bar[data-kind='two'] .op-fill { height: 100%; background: none; border: 2px dashed var(--steel); border-bottom: 0; }
 .op-bar[data-kind='two'] .op-fill .num { top: auto; bottom: 8px; left: 10px; }
-.op-bar[data-bad] .op-fill { background: var(--red); border: 0; color: #fff; }
+.op-bar[data-bad] .op-fill { background: var(--red); border: 0; color: var(--white); }
 .op-bar[data-bad] .op-fill .num { font-size: 1.875rem; }
 .op-own[data-bad] h1 { color: var(--bad); }
 .op-axis { margin-top: 6px; font-weight: 600; font-size: var(--t-sm); line-height: 1.3; }
@@ -49,7 +49,7 @@
 .op-slide[data-off] .ts-label { color: var(--text-2); }
 .op-slide[data-off] .ts-fill { background: var(--steel); }
 .op-slide[data-off] .ts-thumb { background: var(--tint); box-shadow: inset 0 0 0 2.5px var(--steel); }
-.op-slide[data-off] .ts-sign { background: var(--steel); color: #fff; }
+.op-slide[data-off] .ts-sign { background: var(--steel); color: var(--white); }
 .op-slide[data-off] .ts-control { pointer-events: none; cursor: default; }
 .op-acts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 14px; }
 .op-acts:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr) minmax(0, 140px); }
@@ -64,7 +64,7 @@
 .op-note { font-size: var(--t-sm); }
 .op-note[data-bad] { color: var(--bad); font-weight: 600; }
 .op-pw { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; font-weight: 600; }
-.op-pw input { min-height: 48px; padding: 0 12px; border: 0; border-bottom: 3px solid var(--edge); border-radius: 0; background: var(--tint); font-size: 1rem; }
+.op-pw input { min-height: 48px; padding: 0 12px; border: 0; border-bottom: 3px solid var(--edge); background: var(--tint); font-size: 1rem; }
 
 /* ---- further down: two text cards over the arena ---- */
 .op-why { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 520px)); align-items: start; gap: 24px; padding: 72px var(--gutter) 72px; }
@@ -86,7 +86,7 @@
   .op-why { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 18px 18px 24px; }
 }
 @media (max-width: 600px) {
-  .op-own h1 { font-size: 1.75rem; }
+  .op-own h1 { font-size: 1.875rem; }
   .op-own { padding: 14px 16px 12px; }
   .op-bars { gap: 10px; margin-top: 30px; }
   .op-bar { grid-template-rows: 100px auto; }

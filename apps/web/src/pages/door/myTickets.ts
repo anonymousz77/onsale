@@ -1,19 +1,8 @@
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { api, type SectionLayout } from '../../lib/api';
+import { savedOrders } from '../../lib/orderTokens';
 import { seatName } from './answer';
-
-/** The order tokens this browser kept (lib/orderTokens.ts writes them under this key). */
-const KEY = 'onsale.orders';
-
-function savedOrders(): { orderId: string; token: string }[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
-    return Array.isArray(parsed) ? (parsed as { orderId: string; token: string }[]).filter((o) => o && typeof o.orderId === 'string' && typeof o.token === 'string') : [];
-  } catch {
-    return [];
-  }
-}
 
 export interface MyTicket {
   code: string;
@@ -36,10 +25,15 @@ export function useMyTickets(layout: SectionLayout[] | undefined) {
   const tickets: MyTicket[] = results.flatMap((r) => {
     const order = r.data;
     if (!order || order.status !== 'paid') return [];
-    return order.tickets.flatMap((t) => {
-      const seat = order.seats.find((s) => s.id === t.seatId);
-      return seat ? [{ code: t.code, seat: seatName(seat, layout), orderId: order.orderId }] : [];
-    });
+    // Within an order, in reading order: section, row, seat number.
+    const n = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+    return order.tickets
+      .flatMap((t) => {
+        const seat = order.seats.find((s) => s.id === t.seatId);
+        return seat ? [{ seat, code: t.code }] : [];
+      })
+      .sort((a, b) => n(a.seat.section, b.seat.section) || n(a.seat.row, b.seat.row) || a.seat.number - b.seat.number)
+      .map(({ seat, code }) => ({ code, seat: seatName(seat, layout), orderId: order.orderId }));
   });
   return { tickets, loading };
 }

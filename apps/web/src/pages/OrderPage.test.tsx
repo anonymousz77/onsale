@@ -139,6 +139,8 @@ describe('OrderPage', { timeout: 15000 }, () => {
     saveOrderToken(ORDER, 't');
     show({ ...paid, status: 'pending', tickets: [], paymentMethod: null });
     expect(await screen.findByRole('heading', { name: 'Your payment is still being confirmed' })).toBeInTheDocument();
+    // At a money moment the page says what the money is for, and that it is taken once.
+    expect(screen.getByText(/Section 101, Row A, Seats 5 and 6, \$293\.96, order [0-9A-F]{4}-[0-9A-F]{4}\. You won’t be charged twice\./)).toBeInTheDocument();
   });
 
   it('says a ticket got stuck, with the order number, and checks again on request', async () => {

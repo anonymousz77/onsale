@@ -115,6 +115,13 @@ describe('SeatsPage', () => {
     expect(document.title).toBe('Choose your seats · onsale');
   });
 
+  it('says the seats are loading where the arena will be, not only to screen readers', async () => {
+    setup({ extra: (c) => (c.url.endsWith('/availability') ? new Promise<Response>(() => {}) : undefined) });
+    const wait = await screen.findByRole('status');
+    expect(wait).toHaveTextContent('Loading the seats…');
+    expect(wait).not.toHaveClass('sr');
+  });
+
   it('goes back to the start without a pass from the line', async () => {
     const { router } = setup({ token: null });
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
