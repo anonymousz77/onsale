@@ -45,7 +45,7 @@ input { caret-color: var(--text); }
 .fm-all { min-height: 44px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--text); font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; cursor: pointer; }
 
 /* ---- dialogs ---- */
-.dlg-back { position: fixed; inset: 0; z-index: 40; background: #0B1B3B8C; transition: opacity var(--move); }
+.dlg-back { position: fixed; inset: 0; z-index: 40; background: #10272B8C; transition: opacity var(--move); }
 .dlg-back[data-starting-style], .dlg-back[data-ending-style] { opacity: 0; }
 .dlg-back[data-closed], .dlg[data-closed] { pointer-events: none; }   /* a closing dialog lets the next click through */
 .dlg { position: fixed; z-index: 41; left: 50%; top: 50%; width: min(760px, calc(100vw - 24px)); max-height: min(86dvh, 900px); overflow: auto; translate: -50% -50%; padding: 26px 28px 28px; background: var(--panel); color: var(--text); outline: 0; transition: opacity var(--move) var(--out), scale var(--move) var(--out); }

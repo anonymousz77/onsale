@@ -1,28 +1,28 @@
 /* Midnight Signal design tokens. The fonts come from npm and are imported in main.tsx. */
 /* Registered so the house lights can step the ground down in five banks while everything else flips halfway. */
-@property --ground { syntax: '<color>'; inherits: true; initial-value: #BFE3F4; }
-@property --panel { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --tint { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --text { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --text-2 { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --rule { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --edge { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --meter { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --bad { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --good { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
-@property --focus { syntax: '<color>'; inherits: true; initial-value: #0B1B3B; }
+@property --ground { syntax: '<color>'; inherits: true; initial-value: #DCE5E1; }
+@property --panel { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --tint { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --text { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --text-2 { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --rule { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --edge { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --meter { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --bad { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --good { syntax: '<color>'; inherits: true; initial-value: #10272B; }
+@property --focus { syntax: '<color>'; inherits: true; initial-value: #10272B; }
 :root {
   transition: --ground var(--lights) steps(5), --panel 0s 600ms, --tint 0s 600ms, --text 0s 600ms, --text-2 0s 600ms, --rule 0s 600ms, --edge 0s 600ms, --meter 0s 600ms, --bad 0s 600ms, --good 0s 600ms, --focus 0s 600ms;
-  /* bunting inks */
-  --sky: #BFE3F4; --sky-2: #A9D6EC; --foam: #F3F9FC; --white: #FFFFFF;
-  --ink: #0B1B3B; --ink-2: #2F446D; --steel: #7F97B8;
-  --blue: #0A4DA8; --blue-2: #07367A;
-  --yellow: #FFC91F; --yellow-2: #F7B21A; --yellow-pale: #FFE9A8;
-  --red: #DB2C18; --red-2: #A81E0F; --green: #0E8553; --green-2: #0A5F3C;
-  --night: #0A1A3F; --night-2: #12255A; --night-3: #1A3070; --mist: #B9CBEE;
+  /* inks: sea mist, ivory, petrol and champagne. The names are the old bunting roles (blue: the house colour, yellow: you). */
+  --sky: #DCE5E1; --sky-2: #CBD8D3; --foam: #F4F2EC; --white: #FCFAF5;
+  --ink: #10272B; --ink-2: #2F4245; --steel: #74898A;
+  --blue: #1E4D52; --blue-2: #143A3E; --tier-lower: #3F7C7A; --tier-upper: #8DB5AE; --deck: #173235;
+  --yellow: #D9B36A; --yellow-2: #C79A4B; --yellow-pale: #F1E2BC;
+  --red: #A6423A; --red-2: #7E2F29; --green: #4F7D5C; --green-2: #3A5F45;
+  --night: #0D1D20; --night-2: #142A2E; --night-3: #1C383C; --mist: #B3C8C3;
   /* roles, house lights up */
-  --ground: var(--sky); --panel: var(--white); --tint: #E6F3FA; --text: var(--ink); --text-2: var(--ink-2);
-  --rule: #0B1B3B29; --edge: var(--ink); --meter: #D3E7F2; --bad: var(--red-2); --good: var(--green-2); --focus: var(--ink);
+  --ground: var(--sky); --panel: var(--white); --tint: #E9EDE8; --text: var(--ink); --text-2: var(--ink-2);
+  --rule: #10272B29; --edge: var(--ink); --meter: #D5DFDA; --bad: var(--red-2); --good: var(--green-2); --focus: var(--ink);
   /* type */
   --display: 'Dela Gothic One', 'Arial Black', sans-serif;
   --body: 'Atkinson Hyperlegible Next Variable', Verdana, sans-serif;
@@ -37,8 +37,8 @@
   --quick: 140ms; --move: 260ms; --enter: 420ms; --lights: 1200ms;
 }
 [data-lights='down'] {
-  --ground: var(--night); --panel: var(--night-2); --tint: var(--night-3); --text: #fff; --text-2: var(--mist);
-  --rule: #FFFFFF2E; --edge: #FFFFFF; --meter: #2C4A92; --bad: #FF9A8C; --good: #6FDCA8; --focus: var(--yellow);
+  --ground: var(--night); --panel: var(--night-2); --tint: var(--night-3); --text: var(--white); --text-2: var(--mist);
+  --rule: #FCFAF52E; --edge: var(--white); --meter: #2A4D50; --bad: #E79A8F; --good: #8FCFA6; --focus: var(--yellow);
 }
 @media (max-width: 600px) { :root { --head: 52px; } }
 html { background: var(--ground); color: var(--text); font: 400 1rem/1.5 var(--body); -webkit-text-size-adjust: 100%; }

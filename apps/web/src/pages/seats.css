@@ -70,7 +70,7 @@
 .sx-key { position: absolute; left: 24px; top: 24px; z-index: 1; display: grid; gap: 6px; margin: 0; padding: 12px 16px; list-style: none; background: var(--panel); color: var(--text); font-weight: 600; font-size: var(--t-sm); }
 .sx-key li { display: flex; align-items: center; gap: 10px; }
 .k-mark { width: 20px; height: 20px; flex: none; }
-.k-open { fill: var(--blue); } [data-lights='down'] .k-open { fill: #2E7DD1; }
+.k-open { fill: var(--blue); } [data-lights='down'] .k-open { fill: var(--tier-lower); }
 .k-you { fill: var(--yellow); }
 .k-tick { fill: none; stroke: var(--ink); stroke-width: 2.4; }
 .k-pole { stroke: var(--text); stroke-width: 2; }
@@ -159,7 +159,7 @@
   .sx-strip p { margin-right: auto; }
   .sx-strip small { display: block; font-weight: 500; color: var(--mist); font-size: var(--t-sm); }
   .sx-strip button { flex: none; min-height: 44px; padding: 0 14px; font-weight: 700; cursor: pointer; }
-  .sx-strip-view { border: 2px solid #ffffff66; background: none; color: var(--white); }
+  .sx-strip-view { border: 2px solid #FCFAF566; background: none; color: var(--white); }
   .sx-strip-add { border: 0; background: var(--yellow); color: var(--ink); }
   [data-lights='down'] .sx-strip { box-shadow: inset 0 0 0 2px var(--mist); }
   .sx-viewcard { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); flex-direction: column; align-items: stretch; gap: 14px; max-width: none; padding: 16px 16px 18px; }

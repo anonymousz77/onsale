@@ -20,9 +20,9 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export function buildBeams() {
   const g = new THREE.Group();
   const rig: [THREE.Vector3, THREE.Vector3, string][] = [
-    [V(-9, 12.6, -7.2), V(-5.2, 1.5, -10), '#C9D8F2'], [V(-3, 12.6, -7.2), V(0, 1.5, -9.6), '#FFFFFF'],
-    [V(9, 12.6, -7.2), V(5.2, 1.5, -10), '#C9D8F2'], [V(4, 12.6, -16.6), V(9, 0, 6), '#74B4E8'],
-    [V(-4, 12.6, -16.6), V(-9, 0, 6), '#74B4E8'], [V(8.6, 12.6, -16.6), V(24, 4, 2), '#74B4E8'], [V(-8.6, 12.6, -16.6), V(-24, 4, 2), '#74B4E8'],
+    [V(-9, 12.6, -7.2), V(-5.2, 1.5, -10), '#DCE8E3'], [V(-3, 12.6, -7.2), V(0, 1.5, -9.6), '#FFF8E8'],
+    [V(9, 12.6, -7.2), V(5.2, 1.5, -10), '#DCE8E3'], [V(4, 12.6, -16.6), V(9, 0, 6), '#8DB5AE'],
+    [V(-4, 12.6, -16.6), V(-9, 0, 6), '#8DB5AE'], [V(8.6, 12.6, -16.6), V(24, 4, 2), '#8DB5AE'], [V(-8.6, 12.6, -16.6), V(-24, 4, 2), '#8DB5AE'],
   ];
   for (const [a, b, c] of rig) g.add(wedge(a, b, 0.22, 1.7, c, 0.085));
   let yours: THREE.Mesh | null = null;
@@ -32,7 +32,7 @@ export function buildBeams() {
     follow(x: number, y: number, z: number, radius: number) {
       if (yours) { g.remove(yours); yours.geometry.dispose(); (yours.material as THREE.Material).dispose(); yours = null; }
       shared.uSpot.value.set(x, y, z, radius);
-      if (radius > 0) { yours = wedge(V(0, 13.4, -7.1), V(x, y, z), 0.25, radius, '#FFD659', 0.36); g.add(yours); }
+      if (radius > 0) { yours = wedge(V(0, 13.4, -7.1), V(x, y, z), 0.25, radius, '#F2D48C', 0.36); g.add(yours); }
     },
   };
 }

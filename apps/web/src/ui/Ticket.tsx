@@ -9,7 +9,7 @@ export function Qr({ text, label }: { text: string; label: string }) {
     data.forEach((row, y) => { for (let x = 0; x < size; x++) if (row[x]) { let w = 1; while (row[x + w]) w++; out += `M${x} ${y}h${w}v1h-${w}z`; x += w; } });
     return { d: out, n: size };
   }, [text]);
-  return <svg className="qr" viewBox={`-4 -4 ${n + 8} ${n + 8}`} role="img" aria-label={label} shapeRendering="crispEdges"><path fill="#fff" d={`M-4-4h${n + 8}v${n + 8}H-4z`} /><path fill="#0B1B3B" d={d} /></svg>;
+  return <svg className="qr" viewBox={`-4 -4 ${n + 8} ${n + 8}`} role="img" aria-label={label} shapeRendering="crispEdges"><path fill="#FCFAF5" d={`M-4-4h${n + 8}v${n + 8}H-4z`} /><path fill="#10272B" d={d} /></svg>;
 }
 
 type Props = { section: string; row: number | string; seat: number | string; event: string; when: string; where: string; order: string;

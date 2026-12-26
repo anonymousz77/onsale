@@ -35,7 +35,7 @@ void main(){
   float l = abs(dot(normalize(vN), uSun)), w = fwidth(l);
   vec3 c = mix(shade.rgb, lit.rgb, smoothstep(0.50 - w, 0.50 + w, l));
   float n = step(0.5, uNight * 5.0 - floor(clamp((vX + 36.0) / 14.4, 0.0, 4.99)));
-  gl_FragColor = vec4(mix(c, c * vec3(0.72, 0.80, 1.0), n * 0.55), 1.0);
+  gl_FragColor = vec4(mix(c, c * vec3(0.76, 0.86, 0.84), n * 0.55), 1.0);
 }`;
 
 export function clothMaterial() {
